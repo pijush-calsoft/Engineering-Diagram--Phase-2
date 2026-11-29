@@ -1,9 +1,17 @@
 [project]
 name = "edp-b8-report"
 version = "0.1.0"
-description = "Block 8: Insight and report, fact-checked descriptive report with DOCX export (plan Phase 6)"
+description = "Block 8: Insight and report, fact-checked descriptive report with DOCX and PDF export (plan Phase 6)"
 requires-python = ">=3.11"
-dependencies = ["edp-contracts", "edp-kit", "edp-fabric", "pydantic>=2.7,<3", "python-docx>=1.1"]
+dependencies = [
+    "edp-contracts",
+    "edp-kit",
+    "edp-fabric",
+    "edp-gateway",
+    "pydantic>=2.7,<3",
+    "python-docx>=1.1",
+    "typst>=0.15.2",
+]
 
 [project.entry-points."edp.blocks"]
 b8_report = "edp_b8_report:InsightReport"

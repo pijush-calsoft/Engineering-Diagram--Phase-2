@@ -33,7 +33,9 @@ Proposed: **Option A**.
 
 ## Consequences
 
-- Runs of plates and brackets with no pack complete as before. The console tests now expect real blocks 4, 5, 6 and 8 and a stub block 7.
+- Runs of plates and brackets with no pack complete as before. The console tests now expect real blocks 4 to 8 (block 7 built 2026-11-27).
+- A second pack, `domain_packs/sheet_metal`, covers L-brackets (2026-11-26, OD-68). Block 4 uses only the templates a pack lists (`TEMPLATES_BY_PACK`), and block 6 takes the part family from the design graph and passes the run through (info `SKIPPED`) when no load case in the pack applies to it.
+- The construction pack also holds block 7's `doe.json` (starting values, OD-65); a pack without it makes block 7 pass the run through (`NO_DOE_SETTINGS`).
 - New families are added as packs, not as code branches. The glossary, drawing templates, prompt library and golden set the deck lists are not in the construction pack yet.
 - The pack is local files in Git. A pack registry, with access control and versions in the Data Catalogue, is not built (plan Phase 1 Data Catalogue; deck slide 39).
 
@@ -42,9 +44,10 @@ Proposed: **Option A**.
 - Whether the pack choice belongs in the run spec (`companion.design.yaml`, deck slide 20), which is not built: OD-60.
 - Illustrative load values in the construction pack: OD-56.
 - Who owns and signs off each pack's values: not specified in plan or deck; OD-60.
+- The sheet-metal pack's materials, load cases and template list: OD-68.
 
 ## Sources
 
 - Deck slides 20, 34, 39, 40.
 - Plan Phase 5 Solver task 2 and exit criteria, as recorded in [acceptance-criteria.md](../requirements/acceptance-criteria.md) §6 (AC-P5-04).
-- [open-decisions.md](../open-decisions.md): OD-55, OD-56, OD-60.
+- [open-decisions.md](../open-decisions.md): OD-55, OD-56, OD-60, OD-65, OD-68.

@@ -92,6 +92,7 @@ def test_every_schema_exports(tmp_path):
         "cad_script",
         "margins",
         "solver_runs",
+        "envelope",
         "report",
     }
     paths = write_schemas(tmp_path)

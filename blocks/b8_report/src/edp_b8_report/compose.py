@@ -1,9 +1,12 @@
 """Compose the descriptive and diagnostic insight report (plan Phase 6 Insight tasks 1 and 2;
 deck slide 56, levels "Descriptive: what happened" and "Diagnostic: why", Release 1).
 
-Text comes from fixed templates. Every number is inserted by code from a claim, and every claim
-points into the Run Store (``factcheck.RunStore``). No language model writes any of it yet: the
-narrative writer through the Model Gateway (deck slide 40 stage 3) is a later step.
+The envelope section and its summary sentence come from block 7's ``envelope`` artifact
+(``envelope.compose_envelope``). Text comes from fixed templates. Every number is inserted by code
+from a claim, and every claim points into the Run Store (``factcheck.RunStore``). The templates, with
+their claim placeholders still in place, are kept (``Composed.templates``) so that the narrative
+writer (``narrative``; deck slide 40 stage 3) can have a model rewrite them without ever typing a
+number.
 """
 
 import math
@@ -11,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from edp_b8_report.envelope import NOT_BUILT, compose_envelope
 from edp_b8_report.factcheck import RunStore, claim, fmt
 from edp_contracts.artifacts.report import NumericClaim, Report, ReportSection, SectionKey
 
@@ -23,6 +27,7 @@ class Builder:
     claims: dict[str, NumericClaim] = field(default_factory=dict)
     identifiers: list[str] = field(default_factory=list)
     sections: list[ReportSection] = field(default_factory=list)
+    templates: dict[str, str] = field(default_factory=dict)  # section key -> template with placeholders
 
     def add(self, cid: str, ref: str, unit: str | None = None) -> None:
         self.claims[cid] = claim(cid, ref, self.store, unit)
@@ -39,15 +44,37 @@ class Builder:
             return fmt(self.claims[cid].value)
 
         text = PLACEHOLDER.sub(put, template)
+        self.templates[key] = template
         self.sections.append(ReportSection(key=key, text=text, claim_ids=sorted(set(cited))))
+
+
+TEMPLATE_NOTE = "The report text comes from a fixed template; no language model wrote it."
+
+
+@dataclass
+class Composed:
+    report: Report
+    identifiers: list[str]  # text the fact checker must not read numbers from
+    summary: dict[str, Any]  # what the document writers show beside the sections
+    templates: dict[str, str]  # section key -> template, claim placeholders such as {lc0.margin} intact
 
 
 def _pointer(nodes: list[dict[str, Any]], node_id: str) -> int:
     return next(i for i, n in enumerate(nodes) if n["id"] == node_id)
 
 
-def compose(run_id: str, store: RunStore) -> tuple[Report, list[str], dict[str, Any]]:
-    """The report, the identifiers the fact checker must ignore, and a summary for the document."""
+def compose(
+    run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
+) -> tuple[Report, list[str], dict[str, Any]]:
+    """The report, the identifiers the fact checker must ignore, and a summary for the document.
+
+    ``envelope_absent`` is the envelope section's text when the Run Store holds no ``envelope``."""
+    c = compose_parts(run_id, store, envelope_absent)
+    return c.report, c.identifiers, c.summary
+
+
+def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT) -> Composed:
+    """``compose``, plus the section templates the narrative writer starts from."""
     b = Builder(store)
     graph = store.documents["design_graph"]
     nodes = graph["nodes"]
@@ -126,13 +153,15 @@ def compose(run_id: str, store: RunStore) -> tuple[Report, list[str], dict[str, 
 
     first = runs["runs"][0]
     illustrative = any(r["illustrative_load"] for r in runs["runs"])
+    envelope_text, envelope_summary, envelope_flags = compose_envelope(b, envelope_absent)
     b.section(
         "summary",
         f"Column base plate {part}, revision {revision}, steel {mat['grade']}. "
         f"Under load case {first['load_case_id']} the peak von Mises stress is {{lc0.stress}} MPa against an "
         f"allowable of {{lc0.allow}} MPa, a margin of {{lc0.margin}}"
         + (" (below one)." if b.claims["lc0.margin"].value < 1 else ".")
-        + (" The load is illustrative, not a design value (OD-56)." if illustrative else ""),
+        + (" The load is illustrative, not a design value (OD-56)." if illustrative else "")
+        + (f" {envelope_summary}" if envelope_summary else ""),
     )
     hole_text = (
         f" Anchor holes {', '.join(holes)}, diameter {{hole.diameter}} mm."
@@ -173,7 +202,7 @@ def compose(run_id: str, store: RunStore) -> tuple[Report, list[str], dict[str, 
         "Solved with CalculiX, linear static.",
     )
     b.section("margins", " ".join(margin_lines))
-    b.section("envelope", "Not computed: the surrogate and failure-envelope block is not built yet.")
+    b.section("envelope", envelope_text)
     flag_text = []
     if changed:
         flag_text.append(
@@ -184,14 +213,14 @@ def compose(run_id: str, store: RunStore) -> tuple[Report, list[str], dict[str, 
         flag_text.append("The load case is illustrative and must be replaced with project loads (OD-56).")
     if any(b.claims[f"lc{k}.margin"].value < 1 for k in range(len(runs["runs"]))):
         flag_text.append("At least one margin is below one.")
+    flag_text.extend(envelope_flags)
     flag_text.append(
         "A peak at a fixed bore edge is mesh-sensitive, and no mesh convergence study has been run yet."
     )
     b.section("flags", " ".join(flag_text))
     b.section(
         "assumptions",
-        " ".join(a[0].upper() + a[1:] + "." for a in first["assumptions"])
-        + " The report text comes from a fixed template; no language model wrote it.",
+        " ".join(a[0].upper() + a[1:] + "." for a in first["assumptions"]) + f" {TEMPLATE_NOTE}",
     )
     report = Report(run_id=run_id, format="docx", sections=b.sections, claims=list(b.claims.values()))
     summary = {
@@ -201,7 +230,7 @@ def compose(run_id: str, store: RunStore) -> tuple[Report, list[str], dict[str, 
         "governing": governing,
         "overrides": {r: b.claims[f"plate.{r}"].value for r in changed},
     }
-    return report, b.identifiers, summary
+    return Composed(report, b.identifiers, summary, b.templates)
 
 
 def _and(words: list[str]) -> str:

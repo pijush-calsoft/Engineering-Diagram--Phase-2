@@ -10,12 +10,22 @@
   an error resumes from the last completed block (plan Phase 1 exit criterion).
 - Human review: a block result with status ``needs_review`` pauses the run
   before the next block until a reviewer decides (plan Phase 1 "interrupt
-  points for human review", principle 3).
+  points for human review", principle 3). Every decision is kept in
+  ``reviews`` with the block, reviewer and time, for the audit trail (plan
+  Phase 6 Audit task 1). Runs checkpointed before ``reviews`` existed have
+  none; ``edp_orchestrator.audit`` recovers theirs from checkpoint history.
+- Each block runs once per run. A review decision continues from the review
+  stop and runs no block again; ``resume`` runs only the block that did not
+  complete; a change a person asks for is a new run (console ``/rerun``).
+  Tests: ``tests/test_platform_review_reruns.py``.
+- Each block result records the block version, the URIs it read and its start
+  and end times (UTC), for the lineage export (``edp_orchestrator.audit``).
 """
 
 import operator
 import sqlite3
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -36,9 +46,11 @@ REVIEW = "review"
 class RunState(TypedDict, total=False):
     run_id: str
     artifacts: Annotated[list[dict[str, Any]], operator.add]  # {"block", "catalogue_id", "artifact"}
-    results: Annotated[list[dict[str, Any]], operator.add]  # {"block", "status", "flags", "metrics"}
+    # {"block", "status", "flags", "metrics", "version", "inputs", "started", "completed"}
+    results: Annotated[list[dict[str, Any]], operator.add]
     pending_next: str | None
-    decision: dict[str, str] | None
+    decision: dict[str, str] | None  # the decision for the current review stop; reset by the next block
+    reviews: Annotated[list[dict[str, Any]], operator.add]  # {"block", "decision", "reviewer", "at"}
     params: dict[str, Any]  # passed to every block, e.g. {"data_class": "synthetic"} (OD-39)
 
 
@@ -47,6 +59,7 @@ class RunStatus(BaseModel):
     state: Literal["completed", "awaiting_review", "stopped", "rejected", "unknown"]
     next: list[str]
     results: list[dict[str, Any]]
+    reviews: list[dict[str, Any]] = []
     error: str | None = None
 
 
@@ -80,14 +93,42 @@ class Orchestrator:
         return self._invoke(run_id, initial)
 
     def resume(self, run_id: str) -> RunStatus:
-        """Continue a stopped run from its last checkpoint."""
+        """Continue a run that stopped mid-block (an error, or a restart) from its last checkpoint.
+
+        Only the block that did not complete runs again. A run at a review stop goes on through
+        ``review()``, and a finished run is never resumed: both raise ``ValueError`` and run nothing.
+        """
+        snap = self.app.get_state(self._config(run_id))
+        if REVIEW in snap.next:
+            raise ValueError(f"run {run_id!r} is waiting for review; use review()")
+        if not snap.next:
+            raise ValueError(f"run {run_id!r} is not stopped mid-block")
         return self._invoke(run_id, None)
 
-    def review(self, run_id: str, decision: Literal["approve", "reject"], reviewer: str) -> RunStatus:
-        if REVIEW not in self.app.get_state(self._config(run_id)).next:
+    def review(
+        self,
+        run_id: str,
+        decision: Literal["approve", "reject"],
+        reviewer: str,
+        block: str | None = None,
+    ) -> RunStatus:
+        """Record a decision for the current review stop and continue (or end) the run.
+
+        ``block`` names the block the reviewer saw stop. When given, a decision made for an
+        earlier stop (a second click, a queued request) is refused instead of applied to the next
+        stop, e.g. the engineer sign-off of block 8.
+        """
+        snap = self.app.get_state(self._config(run_id))
+        if REVIEW not in snap.next:
             raise ValueError(f"run {run_id!r} is not waiting for review")
+        results = (snap.values or {}).get("results") or [{}]
+        stopped = results[-1].get("block")
+        if block is not None and block != stopped:
+            raise ValueError(f"run {run_id!r} is waiting for review of {stopped}, not {block}")
+        entry = {"block": stopped, "decision": decision, "reviewer": reviewer, "at": _now()}
         self.app.update_state(
-            self._config(run_id), {"decision": {"decision": decision, "reviewer": reviewer}}
+            self._config(run_id),
+            {"decision": {"decision": decision, "reviewer": reviewer}, "reviews": [entry]},
         )
         return self._invoke(run_id, None)
 
@@ -106,7 +147,14 @@ class Orchestrator:
             state = "stopped"
         else:
             state = "completed"
-        return RunStatus(run_id=run_id, state=state, next=nxt, results=values.get("results", []), error=error)
+        return RunStatus(
+            run_id=run_id,
+            state=state,
+            next=nxt,
+            results=values.get("results", []),
+            reviews=values.get("reviews") or [],
+            error=error,
+        )
 
     # --- graph ------------------------------------------------------------------------
 
@@ -150,6 +198,7 @@ class Orchestrator:
             if not inputs:
                 raise ValueError(f"no input of kinds {sorted(block.accepts)} for {block.name}")
             req = BlockRequest(run_id=run_id, inputs=inputs, params=state.get("params") or {})
+            started = _now()
             result = run_block(block, req, self.bus)
             if result.status == "failed":
                 raise RuntimeError(f"block {block.name} failed: {[f.message for f in result.flags]}")
@@ -166,6 +215,10 @@ class Orchestrator:
                 "status": result.status,
                 "metrics": result.metrics,
                 "flags": [f.model_dump(mode="json") for f in result.flags],
+                "version": block.version,
+                "inputs": [a.uri for a in inputs],
+                "started": started,
+                "completed": _now(),
             }
             return {"artifacts": produced, "results": [record], "pending_next": nxt, "decision": None}
 
@@ -188,6 +241,10 @@ class Orchestrator:
         if decision.get("decision") != "approve":
             return END
         return state.get("pending_next") or END
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 def _select_inputs(artifacts: list[dict[str, Any]], accepts: set[str]) -> list[Artifact]:

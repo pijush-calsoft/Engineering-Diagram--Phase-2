@@ -191,3 +191,100 @@ export type Mesh = {
   faces: { handle: string | null; start: number; count: number }[];
   bbox: [number, number, number, number, number, number];
 };
+
+// Block 7 (edp_contracts.artifacts.envelope, schema v0.1).
+export type DesignVariable = { name: string; unit: string; low: number; high: number; nominal: number; source: Locator | null };
+
+export type DoEPoint = {
+  inputs: Record<string, number>;
+  outputs: Record<string, number>;
+  solver_run_id: string;
+  role: "train" | "holdout" | "spot_check";
+  model_version: string;
+  seconds: number | null;
+};
+
+export type SurrogateFit = {
+  method: string;
+  target: string;
+  train_points: number;
+  holdout_points: number;
+  holdout_error: number | null;
+  holdout_error_definition: string;
+  interval_level: number;
+  interval_coverage: number | null;
+  registry_uri: string | null;
+  training_data_version: string;
+};
+
+export type Sensitivity = {
+  method: string;
+  output: string;
+  first_order: Record<string, number>;
+  total_order: Record<string, number>;
+  samples: number;
+};
+
+export type EnvelopePoint = {
+  inputs: Record<string, number>;
+  predicted_margin: number;
+  margin_low: number;
+  margin_high: number;
+  capacity: Record<string, number>;
+};
+
+export type Boundary = {
+  variable: string;
+  threshold: number;
+  value: number | null;
+  value_low: number | null;
+  value_high: number | null;
+  note: string;
+};
+
+export type Envelope = {
+  load_case_id: string;
+  load_case_row: Locator;
+  illustrative_load: boolean;
+  quantity: string;
+  variables: DesignVariable[];
+  doe_method: string;
+  points: DoEPoint[];
+  surrogate: SurrogateFit | null;
+  sensitivity: Sensitivity | null;
+  curve: EnvelopePoint[];
+  boundaries: Boundary[];
+  assumptions: string[];
+};
+
+export type Envelopes = { schema_version: string; envelopes: Envelope[] };
+
+// Element-level lineage export (edp_catalogue.lineage, GET /api/runs/{id}/lineage).
+export type LineageRecord = {
+  run_id: string;
+  item_id: string;
+  item_kind: string;
+  label: string;
+  pointer: string;
+  artifact_kind: string;
+  artifact_uri: string;
+  block: string;
+  block_version: string | null;
+  block_status: string | null;
+  sources: Locator[];
+  source_level: "element" | "inherited" | "artifact";
+  model_calls: { purpose: string | null; model: string | null; prompt_version: string | null; data_class: string | null }[];
+  review: { decision: string; reviewer: string | null; at: string | null } | null;
+  run_store_ref?: string;
+};
+
+// GET /api/review-queue
+export type QueueItem = {
+  run_id: string;
+  filename: string;
+  block: string;
+  flags: { code: string; message: string; severity: string }[];
+  started: number;
+  parent: string | null;
+  overrides: Record<string, number>;
+};

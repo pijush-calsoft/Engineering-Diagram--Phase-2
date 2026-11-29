@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { CadScript, Margins, Report, RunView, SolverRuns } from "../types";
+import type { CadScript, Envelopes, Margins, Report, RunView, SolverRuns } from "../types";
+import { EnvelopeView } from "./Envelope";
+import { ScriptView } from "./Script";
 
 // Blocks 4 to 8 in the console (deck slide 85, Demo 4): the editable model's parameters, the
-// margin from the simulation, the fact-checked report and its sign-off. A person can change the
-// plate thickness and run the drawing again; the first run and its report stay as they were.
+// margin from the simulation, block 7's failure envelope, the fact-checked report and its sign-off.
+// A person can change the plate thickness and run the drawing again; the first run and its report
+// stay as they were. The script is shown read-only; its parameters trace to the drawing.
 
 export type DesignResults = {
   script: CadScript | null;
   margins: Margins | null;
   solverRuns: SolverRuns | null;
+  envelope: Envelopes | null;
   report: Report | null;
 };
 
@@ -20,11 +24,13 @@ type Props = {
   previous: { runId: string; margin: number; thickness: number | null } | null;
   onRerun: (overrides: Record<string, number>) => void;
   onReview: (decision: "approve" | "reject", reviewer: string) => void;
+  selectedKey: string | null;
+  onTrace: (key: string, handles: Set<string>) => void;
 };
 
 const OUTLINE = ["length", "width", "thickness"];
 
-const BLOCK_TITLE: Record<string, string> = {
+export const BLOCK_TITLE: Record<string, string> = {
   b1_parser: "Drawing parser",
   b2_interpretation: "Interpretation",
   b3_knowledge_graph: "Knowledge graph",
@@ -41,8 +47,8 @@ function sig(v: number): string {
   return Number(v.toPrecision(3)).toString();
 }
 
-export function Results({ runId, view, results, previous, onRerun, onReview }: Props) {
-  const { script, margins, solverRuns, report } = results;
+export function Results({ runId, view, results, previous, onRerun, onReview, selectedKey, onTrace }: Props) {
+  const { script, margins, solverRuns, envelope, report } = results;
   const thickness = script?.parameters.find((p) => p.name === "thickness");
   const [draft, setDraft] = useState("");
   const [signer, setSigner] = useState("");
@@ -62,6 +68,18 @@ export function Results({ runId, view, results, previous, onRerun, onReview }: P
   }
   const noTemplate = byBlock.b4_generation?.flags.some((f) => f.code === "NO_TEMPLATE");
   const b8 = byBlock.b8_report;
+  // Why block 7 made no envelope (skipped: not prismatic, no supported load case, ...).
+  const b7Notes = byBlock.b7_surrogate?.flags.filter(
+    (f) => f.severity === "info" && !["ILLUSTRATIVE_LOAD", "INTERVAL_COVERAGE_SMALL_SAMPLE"].includes(f.code),
+  );
+  const hasArtifact = (block: string, kind: string) =>
+    view.artifacts.some((a) => a.block === block && a.kind === kind && a.uri.startsWith("fabric://"));
+  const narrative = b8?.metrics.narrative as
+    | { source?: string; reason?: string; model?: string; accepted?: string[] }
+    | undefined;
+  const judge = b8?.metrics.judge as
+    | { status?: string; reason?: string; model?: string; faithful?: boolean; unsupported?: string[]; score?: number | null }
+    | undefined;
   const last = view.status.results.at(-1);
   const stopped = view.status.state === "awaiting_review" && !view.running ? last : undefined;
   const awaitingSignOff = stopped?.block === "b8_report";
@@ -227,6 +245,34 @@ export function Results({ runId, view, results, previous, onRerun, onReview }: P
           })}
       </section>
 
+      <section aria-labelledby="h-envelope">
+        <h2 id="h-envelope">Failure envelope</h2>
+        {!envelope && (
+          <p className="quiet">
+            {b7Notes?.length
+              ? b7Notes.map((f) => f.message).join(" ")
+              : busy && margins
+                ? "Running the design of experiments and fitting the surrogate…"
+                : busy
+                  ? "Made once the simulation is done."
+                  : "No envelope for this run."}
+          </p>
+        )}
+        {envelope?.envelopes.map((env) => {
+          const varName = env.variables[0]?.name ?? "thickness";
+          const p = script?.parameters.find((q) => q.name === varName);
+          const own = margins?.margins.find((m) => m.load_case_id === env.load_case_id);
+          return (
+            <EnvelopeView
+              key={env.load_case_id}
+              envelope={env}
+              runValue={p ? Number(p.value) : (env.variables[0]?.nominal ?? null)}
+              runMargin={own ? own.margin : null}
+            />
+          );
+        })}
+      </section>
+
       <section aria-labelledby="h-report">
         <h2 id="h-report">Report</h2>
         {!report && (
@@ -251,16 +297,61 @@ export function Results({ runId, view, results, previous, onRerun, onReview }: P
                   </div>
                 ))}
             </details>
-            <p>
+            {narrative?.source === "template" ? (
+              <p className="quiet small narrative-note">
+                Text from the report templates{narrative.reason ? ` (${narrative.reason})` : ""}.
+              </p>
+            ) : narrative?.source === "model" ? (
+              <p className="quiet small narrative-note">
+                {narrative.accepted?.length ? `The ${narrative.accepted.join(", ")} text was` : "Text"} rewritten by{" "}
+                {narrative.model ?? "a language model"}; every number in it was inserted by code.
+              </p>
+            ) : null}
+            {judge &&
+              (judge.status === "ok" ? (
+                <div className={`judge ${judge.faithful ? "is-ok" : "is-low"}`}>
+                  <p>
+                    <strong>LLM judge: {judge.faithful ? "faithful to the template" : "found unsupported statements"}</strong>
+                    {judge.score != null && ` (score ${sig(judge.score)})`}
+                    {judge.model && <span className="quiet"> · {judge.model}</span>}
+                  </p>
+                  {!judge.faithful && judge.unsupported?.length ? (
+                    <ul className="stop-reasons">
+                      {judge.unsupported.map((u, i) => (
+                        <li key={i}>{u}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="quiet small">No LLM judge checked the text{judge.reason ? ` (${judge.reason})` : ""}.</p>
+              ))}
+            <p className="report-downloads">
               <a className="button-link" href={api.reportUrl(runId)} download>
                 Download the report (DOCX)
               </a>
+              {hasArtifact("b8_report", "pdf") && (
+                <a className="button-link" href={api.reportPdfUrl(runId)} download>
+                  Download the report (PDF)
+                </a>
+              )}
             </p>
             {awaitingSignOff && <p className="quiet small">Sign-off is at the top of this panel.</p>}
             {signedOff && <p className="signed">Signed off. The run is complete.</p>}
           </>
         )}
       </section>
+
+      {script && (
+        <section aria-labelledby="h-script">
+          <h2 id="h-script">Script</h2>
+          <p className="quiet small">
+            The generated CadQuery script, read-only. Click a parameter to see its dimension on the drawing. To change a
+            value, use Try another thickness under Editable model: it starts a new run.
+          </p>
+          <ScriptView script={script} drawingFile={view.upload?.file_id ?? null} selectedKey={selectedKey} onTrace={onTrace} />
+        </section>
+      )}
     </div>
   );
 }

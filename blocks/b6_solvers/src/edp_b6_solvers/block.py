@@ -1,9 +1,16 @@
 """Block 6, Solver Connectors, as a plug-in (plan §3, Phase 5): ``step`` + ``design_graph`` in,
 ``margins`` out.
 
+The part family comes from the part, not from the pack (``part_family``): a design graph with
+a bend is a sheet-metal ``bracket``; a flat plate with a complete outline takes the pack's plate
+family (``base_plate`` in the construction pack). When no load case in the pack applies to that
+family, the run passes through with an ``info`` flag (ADR-0010, OD-68): the model from block 5
+stands and no margin is claimed.
+
 For each load case in the domain pack that applies to the part family:
 
-1. Mesh the STEP model with Gmsh (second-order tetrahedra) and record mesh quality.
+1. Mesh the STEP model with Gmsh (second-order tetrahedra), check it for inverted elements and
+   re-mesh finer when it has any (``mesh_check``; ``MESH_QUALITY`` flag), and record mesh quality.
 2. Build the boundary conditions from the load case. ``base_plate_uplift``: the anchor-bolt
    bores are fixed and the column's tension is spread over the top-face nodes inside the column
    footprint, centred on the plate.
@@ -27,7 +34,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from edp_b6_solvers import calculix, packs
+from edp_b6_solvers import calculix, mesh_check, packs
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag, SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.margins import SCHEMA_VERSION, Margin, Margins
@@ -43,7 +50,10 @@ ASSUMPTIONS = [
 ]
 
 DEFAULT_TIMEOUT_S = 1800.0  # deck slide 48 CalculiX adapter spec example: "timeout_s: 1800"
+# The family a flat plate belongs to in each pack: the construction pack's plates are column base
+# plates (OD-55). A flat plate in any other pack is the generic ``plate`` family.
 FAMILY_BY_PACK = {"construction": "base_plate"}
+PLATE_ROLES = ("length", "width", "thickness")
 
 
 def timeout_s() -> float:
@@ -60,6 +70,21 @@ def _outline(graph: DesignGraph) -> dict[str, float]:
     return out
 
 
+def part_family(graph: DesignGraph, pack_name: str) -> str | None:
+    """The part's family from its design graph (the same shape test block 4 uses to pick a template).
+
+    A bend makes a sheet-metal ``bracket``; no bend and a complete plate outline (block 2 roles
+    length, width, thickness) make a flat plate, whose family the pack names (``FAMILY_BY_PACK``).
+    None when the graph shows neither.
+    """
+    if any(n.kind == "feature" and n.feature_type == "bend" for n in graph.nodes):
+        return "bracket"
+    roles = {n.attributes.get("role") for n in graph.nodes if n.kind == "parameter"}
+    if set(PLATE_ROLES) <= roles:
+        return FAMILY_BY_PACK.get(pack_name, "plate")
+    return None
+
+
 def _hole_diameters(graph: DesignGraph) -> list[float]:
     return [
         float(n.attributes["value_mm"])
@@ -68,6 +93,21 @@ def _hole_diameters(graph: DesignGraph) -> list[float]:
         and n.id.startswith("hole")
         and n.id.endswith(".diameter")
         and n.attributes.get("value_mm") is not None
+    ]
+
+
+def _mesh_assumptions(checked: mesh_check.MeshCheck, flag: Flag | None) -> list[str]:
+    """What the mesh check did, stated on each solver run (empty when the first mesh was valid)."""
+    if flag is None:
+        return []
+    if flag.severity == "info":
+        return [
+            f"the mesh with block 6's element sizes had inverted elements; re-meshed with {checked.factor:g} "
+            "times the sizes (mesh check, OD-57)"
+        ]
+    return [
+        "every re-mesh had inverted elements; solved on the mesh with block 6's own sizes, which has "
+        "inverted elements (mesh check, OD-57)"
     ]
 
 
@@ -122,6 +162,23 @@ class SolverConnectors:
             outline.update(overrides(req))
         except OverrideError as exc:
             return self._fail(req, "BAD_OVERRIDE", str(exc))
+
+        family = part_family(graph, pack_name)
+        if family is None:
+            why = "design graph shows no known part family (no bend, no complete plate outline)"
+            return self._fail(req, "MISSING_INPUT", why)
+        applicable = [lc for lc in cases.data["load_cases"] if family in lc.get("applies_to", [])]
+        if not applicable:
+            # Nothing to solve for this family in this pack (ADR-0010, OD-68): pass the run through
+            # so it completes with its model, rather than fail or borrow another family's case.
+            return pass_through(
+                self.name, self.produces, req, f"no load case in pack {pack_name!r} applies to {family}"
+            )
+        wanted = req.params.get("load_cases")
+        selected = [lc for lc in applicable if not wanted or lc["id"] in wanted]
+        if not selected:
+            return self._fail(req, "NO_LOAD_CASE", f"no load case in pack {pack_name!r} applies to {family}")
+
         grade = next((str(n.attributes.get("name")) for n in graph.nodes if n.kind == "material"), None)
         if grade is None or "thickness" not in outline:
             return self._fail(req, "MISSING_INPUT", "design graph needs a material and the plate thickness")
@@ -129,16 +186,6 @@ class SolverConnectors:
             card = packs.material(materials, grade, outline["thickness"])
         except packs.PackError as exc:
             return self._fail(req, "MATERIAL_UNKNOWN", str(exc))
-
-        family = FAMILY_BY_PACK.get(pack_name)
-        wanted = req.params.get("load_cases")
-        selected = [
-            lc
-            for lc in cases.data["load_cases"]
-            if family in lc.get("applies_to", []) and (not wanted or lc["id"] in wanted)
-        ]
-        if not selected:
-            return self._fail(req, "NO_LOAD_CASE", f"no load case in pack {pack_name!r} applies to {family}")
 
         step_art = steps[0]
         step_bytes = self.store.read(step_art.uri)
@@ -152,10 +199,14 @@ class SolverConnectors:
             step_file.write_bytes(step_bytes)
             started = time.perf_counter()
             try:
-                mesh = calculix.mesh_step(step_file, size_max, size_min, timeout_s())
+                checked, mesh_flag = self._mesh(step_file, size_max, size_min)
             except calculix.SolverUnavailableError as exc:
                 return self._fail(req, exc.code, str(exc))
             mesh_seconds = time.perf_counter() - started
+            mesh = checked.mesh
+            if mesh_flag is not None:
+                flags.append(mesh_flag)
+            assumptions = [*ASSUMPTIONS, *_mesh_assumptions(checked, mesh_flag)]
             for lc in selected:
                 if lc.get("illustrative"):
                     flags.append(
@@ -228,7 +279,7 @@ class SolverConnectors:
                         max_displacement_mm=result.max_displacement,
                         allowable_MPa=allowable,
                         seconds=round(time.perf_counter() - t0, 2),
-                        assumptions=ASSUMPTIONS,
+                        assumptions=assumptions,
                     )
                 )
         doc = Margins(margins=margins)
@@ -241,8 +292,8 @@ class SolverConnectors:
                 elements=int(mesh.quality["elements"]),
                 nodes=len(mesh.nodes),
                 element_type="C3D10",
-                size_max_mm=size_max,
-                size_min_mm=size_min,
+                size_max_mm=size_max * checked.factor,
+                size_min_mm=size_min * checked.factor,
                 min_scaled_jacobian=mesh.quality.get("min_scaled_jacobian"),
                 mean_scaled_jacobian=mesh.quality.get("mean_scaled_jacobian"),
             ),
@@ -264,6 +315,7 @@ class SolverConnectors:
             "thickness_mm": outline["thickness"],
             "overrides": overrides(req),
             "mesh_seconds": round(mesh_seconds, 2),
+            "mesh_check": checked.summary(),
             "runs": [
                 {
                     "load_case": r.load_case_id,
@@ -286,6 +338,38 @@ class SolverConnectors:
         else:
             status = "failed"
         return BlockResult(run_id=req.run_id, status=status, outputs=outputs, flags=flags, metrics=metrics)
+
+    @staticmethod
+    def _mesh(step_file: Path, size_max: float, size_min: float) -> tuple[mesh_check.MeshCheck, Flag | None]:
+        """Mesh with the quality check (``mesh_check``): re-mesh while elements are inverted.
+
+        ``MESH_QUALITY`` is ``info`` when a re-mesh gave a valid mesh and ``review`` when none did; the
+        run then solves on the mesh with block 6's own sizes and says so."""
+
+        def mesher(a: float, b: float) -> calculix.Mesh:
+            return calculix.mesh_step(
+                step_file, a, b, timeout_s(), high_order_optimize=mesh_check.HIGH_ORDER_OPTIMIZE
+            )
+
+        try:
+            checked = mesh_check.check(mesher, size_max, size_min)
+        except mesh_check.InvalidMeshError as exc:
+            checked = mesh_check.MeshCheck(exc.first, 1.0, exc.attempts)
+            return checked, Flag(
+                code="MESH_QUALITY",
+                message=f"{exc}; solved on the mesh with block 6's own sizes, results may be wrong",
+                severity="review",
+            )
+        if not checked.remeshed:
+            return checked, None
+        first = checked.attempts[0]["min_scaled_jacobian"]
+        return checked, Flag(
+            code="MESH_QUALITY",
+            message=f"inverted elements (min scaled Jacobian {first:.3g}) at block 6's element sizes; "
+            f"re-meshed with {checked.factor:g} times the sizes (min scaled Jacobian "
+            f"{checked.attempts[-1]['min_scaled_jacobian']:.3g})",
+            severity="info",
+        )
 
     @staticmethod
     def _uplift(

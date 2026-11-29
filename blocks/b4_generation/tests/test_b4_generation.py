@@ -40,7 +40,7 @@ def test_plate_template_traces_every_parameter_to_the_drawing():
         assert f"{p.name} = {p.value!r}" in code
 
 
-def test_bracket_has_no_template_yet():
+def test_plate_template_refuses_a_bend():
     with pytest.raises(NoTemplateError, match="bend"):
         plan_plate(graph_for("bracket"))
 

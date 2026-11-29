@@ -14,10 +14,19 @@
     #   edp
     #   edp-eval
 -e ./blocks/b4_generation
-    # via edp
+    # via
+    #   edp
+    #   edp-eval
 -e ./blocks/b5_opencad
-    # via edp
+    # via
+    #   edp
+    #   edp-eval
 -e ./blocks/b6_solvers
+    # via
+    #   edp
+    #   edp-b7-surrogate
+    #   edp-eval
+-e ./blocks/b7_surrogate
     # via edp
 -e ./blocks/b8_report
     # via edp
@@ -30,14 +39,18 @@
     #   edp-b4-generation
     #   edp-b5-opencad
     #   edp-b6-solvers
+    #   edp-b7-surrogate
     #   edp-b8-report
     #   edp-catalogue
     #   edp-eval
     #   edp-fabric
     #   edp-gateway
     #   edp-kit
+    #   edp-mcp
     #   edp-orchestrator
 -e ./eval
+    # via edp
+-e ./mcp
     # via edp
 -e ./orchestrator
     # via edp
@@ -54,12 +67,15 @@
     #   edp-b4-generation
     #   edp-b5-opencad
     #   edp-b6-solvers
+    #   edp-b7-surrogate
     #   edp-b8-report
+    #   edp-eval
     #   edp-orchestrator
 -e ./platform/gateway
     # via
     #   edp
     #   edp-b1-parser
+    #   edp-b8-report
     #   edp-catalogue
     #   edp-eval
     #   edp-orchestrator
@@ -72,9 +88,11 @@
     #   edp-b4-generation
     #   edp-b5-opencad
     #   edp-b6-solvers
+    #   edp-b7-surrogate
     #   edp-b8-report
     #   edp-catalogue
     #   edp-fabric
+    #   edp-mcp
     #   edp-orchestrator
 -e ./scripts/ci
     # via edp
@@ -94,12 +112,16 @@ annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
     # via
+    #   edp-mcp
     #   fastapi
     #   httpx
     #   httpx2
     #   langsmith
     #   litellm
+    #   mcp
+    #   mlflow-skinny
     #   openai
+    #   sse-starlette
     #   starlette
 ast-serialize==0.13.1
     # via mypy
@@ -114,6 +136,8 @@ botocore==1.44.11
     # via
     #   boto3
     #   s3transfer
+cachetools==7.3.4
+    # via mlflow-skinny
 cadquery==2.8.0
     # via edp-b5-opencad
 cadquery-ocp==7.9.3.1.1
@@ -126,18 +150,26 @@ casadi==3.8.2
     # via cadquery
 certifi==2026.11.20
     # via
+    #   databricks-sdk
     #   httpcore
     #   httpx
     #   langchain-core
     #   litellm
     #   requests
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via cryptography
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via
     #   huggingface-hub
     #   litellm
+    #   mlflow-skinny
     #   uvicorn
+cloudpickle==3.1.3
+    # via
+    #   joblib
+    #   mlflow-skinny
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   pytest
@@ -146,8 +178,16 @@ contourpy==1.3.3 ; python_full_version < '3.12' and sys_platform == 'never'
     # via matplotlib
 contourpy==1.4.0 ; python_full_version >= '3.12' and sys_platform == 'never'
     # via matplotlib
+cryptography==50.0.2
+    # via
+    #   google-auth
+    #   pyjwt
 cycler==0.12.1 ; sys_platform == 'never'
     # via matplotlib
+databricks-sdk==0.171.0
+    # via mlflow-skinny
+dill==0.4.1
+    # via multiprocess
 distro==1.9.0
     # via langsmith
 ezdxf==1.4.5
@@ -156,7 +196,9 @@ ezdxf==1.4.5
     #   edp-b1-parser
     #   edp-eval
 fastapi==0.165.0
-    # via edp-kit
+    # via
+    #   edp-kit
+    #   mlflow-skinny
 fastuuid==0.14.0 ; python_full_version < '3.15'
     # via litellm
 filelock==4.3.1
@@ -177,6 +219,12 @@ frozenlist==1.8.0
     #   aiosignal
 fsspec==2026.9.0
     # via huggingface-hub
+gitdb==4.0.12
+    # via gitpython
+gitpython==3.2.1
+    # via mlflow-skinny
+google-auth==2.63.1
+    # via databricks-sdk
 h11==0.16.0
     # via
     #   httpcore
@@ -202,6 +250,7 @@ httpx2==2.16.2
     # via
     #   huggingface-hub
     #   langsmith
+    #   mcp
     #   openai
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
@@ -220,7 +269,9 @@ idna==3.20
     #   requests
     #   yarl
 importlib-metadata==8.9.0
-    # via litellm
+    # via
+    #   litellm
+    #   mlflow-skinny
 iniconfig==2.3.1
     # via pytest
 jinja2==3.1.6
@@ -231,12 +282,16 @@ jmespath==1.1.0
     # via
     #   boto3
     #   botocore
+joblib==1.6.0
+    # via scikit-learn
 jsonpatch==1.48
     # via langchain-core
 jsonpointer==3.12
     # via jsonpatch
 jsonschema==4.26.0
-    # via litellm
+    # via
+    #   litellm
+    #   mcp
 jsonschema-specifications==2025.9.1
     # via jsonschema
 kiwisolver==1.5.1 ; sys_platform == 'never'
@@ -278,7 +333,17 @@ lxml==6.1.3
 markupsafe==3.0.4
     # via jinja2
 matplotlib==3.11.2 ; sys_platform == 'never'
-    # via vtk
+    # via
+    #   salib
+    #   vtk
+mcp==2.3.0
+    # via edp-mcp
+mcp-types==2.3.0
+    # via
+    #   edp-mcp
+    #   mcp
+mlflow-skinny==3.18.0
+    # via edp-b7-surrogate
 more-itertools==11.2.1
     # via trame-server
 msgpack==1.2.4
@@ -289,11 +354,15 @@ multidict==7.2.1
     #   yarl
 multimethod==1.12
     # via cadquery
+multiprocess==0.70.19
+    # via salib
 mypy==2.4.1
 mypy-extensions==1.2.0
     # via
     #   librt
     #   mypy
+narwhals==2.29.0
+    # via scikit-learn
 nlopt==2.11.0
     # via cadquery
 numba==0.68.1
@@ -302,22 +371,30 @@ numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   casadi
     #   contourpy
+    #   edp-b7-surrogate
     #   ezdxf
     #   matplotlib
     #   nlopt
     #   numba
     #   opencv-python-headless
+    #   pandas
+    #   salib
+    #   scikit-learn
     #   scipy
     #   trimesh
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
     #   casadi
     #   contourpy
+    #   edp-b7-surrogate
     #   ezdxf
     #   matplotlib
     #   nlopt
     #   numba
     #   opencv-python-headless
+    #   pandas
+    #   salib
+    #   scikit-learn
     #   scipy
     #   trimesh
 openai==3.59.0
@@ -327,7 +404,18 @@ opencv-python-headless==5.1.0.95
     #   edp-b1-parser
     #   edp-eval
 opentelemetry-api==1.45.2
-    # via fastapi
+    # via
+    #   fastapi
+    #   mcp
+    #   mlflow-skinny
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+opentelemetry-proto==1.45.2
+    # via mlflow-skinny
+opentelemetry-sdk==1.45.2
+    # via mlflow-skinny
+opentelemetry-semantic-conventions==0.66b2
+    # via opentelemetry-sdk
 orjson==3.13.0
     # via
     #   langgraph-sdk
@@ -341,7 +429,10 @@ packaging==26.4
     #   langsmith
     #   litellm
     #   matplotlib
+    #   mlflow-skinny
     #   pytest
+pandas==3.1.1
+    # via salib
 pathspec==1.1.1
     # via mypy
 pillow==13.0.0 ; sys_platform == 'never'
@@ -358,6 +449,17 @@ propcache==0.5.4
     # via
     #   aiohttp
     #   yarl
+protobuf==7.36.2
+    # via
+    #   databricks-sdk
+    #   mlflow-skinny
+    #   opentelemetry-proto
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via cffi
 pydantic==2.14.4
     # via
     #   edp-b1-parser
@@ -366,15 +468,20 @@ pydantic==2.14.4
     #   edp-b4-generation
     #   edp-b5-opencad
     #   edp-b6-solvers
+    #   edp-b7-surrogate
     #   edp-b8-report
     #   edp-contracts
     #   edp-eval
     #   edp-gateway
+    #   edp-mcp
     #   fastapi
     #   langchain-core
     #   langgraph
     #   langsmith
     #   litellm
+    #   mcp
+    #   mcp-types
+    #   mlflow-skinny
     #   openai
     #   pydantic-settings
 pydantic-core==2.50.5
@@ -383,6 +490,8 @@ pydantic-settings==2.16.3
     # via litellm
 pygments==2.21.0
     # via pytest
+pyjwt==2.15.1
+    # via mcp
 pyparsing==3.3.3
     # via
     #   cadquery
@@ -397,19 +506,27 @@ python-dateutil==2.9.0.post0
     # via
     #   botocore
     #   matplotlib
+    #   pandas
 python-docx==1.2.0
     # via edp-b8-report
 python-dotenv==1.2.4
     # via
     #   litellm
+    #   mlflow-skinny
     #   pydantic-settings
 python-multipart==0.0.34
-    # via edp-fabric
+    # via
+    #   edp-fabric
+    #   mcp
+    #   mlflow-skinny
+pywin32==312 ; sys_platform == 'win32'
+    # via mcp
 pyyaml==6.0.4
     # via
     #   huggingface-hub
     #   langchain-core
     #   litellm
+    #   mlflow-skinny
     #   trame
 referencing==0.37.0
     # via
@@ -419,7 +536,9 @@ regex==2026.11.24
     # via tiktoken
 requests==2.34.2
     # via
+    #   databricks-sdk
     #   langsmith
+    #   mlflow-skinny
     #   requests-toolbelt
     #   tiktoken
 requests-toolbelt==1.0.0
@@ -433,12 +552,26 @@ runtype==0.5.3
     # via cadquery
 s3transfer==0.19.3
     # via boto3
+salib==1.6.0
+    # via edp-b7-surrogate
+scikit-learn==1.9.1
+    # via edp-b7-surrogate
 scipy==1.17.1 ; python_full_version < '3.12'
-    # via cadquery
+    # via
+    #   cadquery
+    #   edp-b7-surrogate
+    #   salib
+    #   scikit-learn
 scipy==1.18.1 ; python_full_version >= '3.12'
-    # via cadquery
+    # via
+    #   cadquery
+    #   edp-b7-surrogate
+    #   salib
+    #   scikit-learn
 six==1.17.0
     # via python-dateutil
+smmap==5.0.3
+    # via gitdb
 sniffio==1.3.1
     # via
     #   langsmith
@@ -447,10 +580,20 @@ sortedcontainers==2.4.0
     # via hypothesis
 sqlite-vec==0.1.9
     # via langgraph-checkpoint-sqlite
+sqlparse==0.6.1
+    # via mlflow-skinny
+sse-starlette==3.7.1
+    # via mcp
 starlette==1.10.0
-    # via fastapi
+    # via
+    #   fastapi
+    #   mcp
+    #   mlflow-skinny
+    #   sse-starlette
 tenacity==9.2.1
     # via langchain-core
+threadpoolctl==3.8.0
+    # via scikit-learn
 tiktoken==0.14.0
     # via litellm
 tokenizers==0.23.3
@@ -499,9 +642,14 @@ typing-extensions==4.16.0
     #   langchain-protocol
     #   langsmith
     #   litellm
+    #   mcp
+    #   mcp-types
+    #   mlflow-skinny
     #   mypy
     #   openai
     #   opentelemetry-api
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
     #   pint
     #   pydantic
     #   pydantic-core
@@ -513,18 +661,27 @@ typing-extensions==4.16.0
 typing-inspection==0.4.5
     # via
     #   fastapi
+    #   mcp
     #   pydantic
     #   pydantic-settings
+typst==0.15.2
+    # via edp-b8-report
+tzdata==2026.6 ; sys_platform == 'emscripten' or sys_platform == 'win32'
+    # via pandas
 urllib3==2.8.0
     # via
     #   botocore
+    #   databricks-sdk
     #   requests
 uuid-utils==0.19.0
     # via
     #   langchain-core
     #   langsmith
 uvicorn==0.54.0
-    # via edp-orchestrator
+    # via
+    #   edp-orchestrator
+    #   mcp
+    #   mlflow-skinny
 vtk==9.6.2
     # via cadquery-ocp
 websockets==17.4

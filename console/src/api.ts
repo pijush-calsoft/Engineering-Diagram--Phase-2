@@ -1,4 +1,15 @@
-import type { BlockInfo, ChatStatus, CitedAnswer, Mesh, RunEvent, RunSummary, RunView, Spend } from "./types";
+import type {
+  BlockInfo,
+  ChatStatus,
+  CitedAnswer,
+  LineageRecord,
+  Mesh,
+  QueueItem,
+  RunEvent,
+  RunSummary,
+  RunView,
+  Spend,
+} from "./types";
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -23,11 +34,13 @@ export const api = {
   },
   run: (id: string) => fetch(`/api/runs/${id}`).then((r) => json<RunView>(r)),
   artifact: <T>(uri: string) => fetch(`/api/artifact?uri=${encodeURIComponent(uri)}`).then((r) => json<T>(r)),
-  review: (id: string, decision: "approve" | "reject", reviewer: string) =>
+  // `block` is the review stop the reviewer was shown: the server refuses a decision for a stop the run
+  // has already left (a second click or a queued request), so it cannot sign off the next stop.
+  review: (id: string, decision: "approve" | "reject", reviewer: string, block?: string) =>
     fetch(`/api/runs/${id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, reviewer }),
+      body: JSON.stringify({ decision, reviewer, block }),
     }).then((r) => json<unknown>(r)),
   chatStatus: () => fetch("/api/chat").then((r) => json<ChatStatus>(r)),
   chat: (id: string, question: string, history: { question: string; answer: string }[], signal?: AbortSignal) =>
@@ -48,6 +61,12 @@ export const api = {
       body: JSON.stringify({ overrides }),
     }).then((r) => json<{ run_id: string }>(r)),
   reportUrl: (id: string) => `/api/runs/${id}/report.docx`,
+  reportPdfUrl: (id: string) => `/api/runs/${id}/report.pdf`,
+  lineage: (id: string) => fetch(`/api/runs/${id}/lineage`).then((r) => json<LineageRecord[]>(r)),
+  lineageJsonlUrl: (id: string) => `/api/runs/${id}/lineage.jsonl`,
+  openLineageUrl: (id: string) => `/api/runs/${id}/openlineage.json`,
+  reviewQueue: () => fetch("/api/review-queue").then((r) => json<QueueItem[]>(r)),
+  resume: (id: string) => fetch(`/api/runs/${id}/resume`, { method: "POST" }).then((r) => json<unknown>(r)),
   sourceUrl: (id: string) => `/api/runs/${id}/source`,
 };
 

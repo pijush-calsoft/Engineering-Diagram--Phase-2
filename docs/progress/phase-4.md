@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Plan reference | plan §6 Phase 4 (5 weeks, R1); deck slides 19, 26, 47, 71, 85 |
-| Status | In progress. Template generation for plates, sandbox run, validity and dimensional checks, STEP and STL export built; the LLM path, brackets, OpenSCAD, glTF and the benchmark harness are not started |
-| Last updated | 2026-11-26 |
+| Status | In progress. Template generation for plates and sheet-metal brackets, sandbox run (hardened 2026-11-27), validity and dimensional checks, STEP and STL export built and measured on the golden set (`edp_eval.suites.generation`); the LLM path, OpenSCAD, glTF and the benchmark harness are not started |
+| Last updated | 2026-11-27 |
 
 ## 1. Why a construction slice
 
@@ -60,4 +60,55 @@ New tests: `eval/tests/test_eval_construction.py`, `blocks/b4_generation/tests/`
 
 ## 6. Still open
 
-The LLM generation path with its repair loop (plan Phase 4 tasks 2 and 3), the sheet-metal template for brackets, OpenSCAD, glTF and thumbnails, the benchmark harness (deck F-22), fin plates and angle cleats in the construction pack, and real construction drawings (OD-7).
+The LLM generation path with its repair loop (plan Phase 4 tasks 2 and 3), the sheet-metal template for brackets (built 2026-11-26, §7), OpenSCAD, glTF and thumbnails, the benchmark harness (deck F-22), fin plates and angle cleats in the construction pack, and real construction drawings (OD-7).
+
+## 7. Sheet-metal brackets (2026-11-26)
+
+Plan §6 Phase 4 asks for generation on the R1 part families; OD-12 includes sheet-metal brackets (plan Phase 0 task 3). The PROGRESS.md Phase 4 row listed brackets as pending.
+
+### What was built
+
+| Item | Where |
+|---|---|
+| `bracket` template: sheet-metal L-bracket, one bend, through holes in the horizontal flange. Parameters flange_a, flange_b, width, thickness, bend_radius, holeN_x/_y/_diameter, each traced to its design-graph node and so to the drawing dimension | `edp_b4_generation.templates` (`plan_bracket`, `render_bracket`) |
+| Template choice from the part's shape (a bend means a bracket), limited to the templates the run's domain pack lists: construction has `plate`, sheet_metal has `bracket`, any other pack none. A mismatch gives `NO_TEMPLATE` for a person | `template_for`, `plan_for`, `TEMPLATES_BY_PACK` |
+| Block 5 bracket checks: bounding box against flange B, width and flange A; a probe pair either side of the sheet face on each flange (flange B at a spot clear of every bore); four probes either side of the inner and outer bend radius on the 45-degree line; three probes per hole. Fixed for plates too: a hole at the exact part centre had no probe direction | `edp_b5_opencad.block` (`template_of`, `extents_for`, `probes_for`) |
+| Domain pack `sheet_metal`: README, `materials.json` (S235JR from EN 10025-2 and EN 1993-1-1; five other grades listed with no values), `load_cases.json` (empty) | `domain_packs/sheet_metal/` (OD-68) |
+| Block 6 takes the part family from the design graph (`part_family`: a bend means bracket; a complete plate outline means the pack's plate family, base_plate in construction). With no load case for that family it passes the run through with an info `SKIPPED` flag (ADR-0010) instead of failing, so a bracket never reaches `base_plate_uplift`. The material lookup now comes after the load-case choice | `edp_b6_solvers.block` |
+| Generation suite: blocks 1 and 2 directly, blocks 4 and 5 as plug-ins with the family's pack; scores AC-P4-01 to 05, plus parameter values against the label truth and locators traced to the right dimension | `edp_eval.suites.generation` |
+
+Block 2 gives a bracket roles only for the plan-view length (flange B) and width. The flange height has no role and is found by elimination: the one part-level linear dimension left after the outline and the bend thickness. Zero or several candidates stop the template (`NO_TEMPLATE`) rather than guess. Asked of block 2: explicit bracket roles.
+
+### Exit criteria on the 40 synthetic brackets (seed 2026)
+
+Command: `uv run python -m edp_eval.suites.generation --golden eval/golden/data/synthetic --value-tol 1e-6 --family bracket --workers 4`
+
+| ID | Metric | Target | Result |
+|---|---|---|---|
+| AC-P4-01 | Valid solid rate | ≥ 98 % | **40 of 40 (100 %), met** |
+| AC-P4-02 | Features within drawing tolerance | ≥ 90 % | **100 % of block 5 checks (14 per bracket), met**; parameter values against the label truth 100 % (1e-6 mm) |
+| AC-P4-03 | Parameters with source locators | 100 % | **100 %, met**; every locator is the DIMENSION showing that value |
+| AC-P4-04 | Template-only share | Tracked | 40 of 40 (100 %), `bracket` template |
+| AC-P4-05 | Median generation time | < 60 s | **Block 4 0.055 s; blocks 1 to 5 27.9 s (block 5 27.6 s), met** with either reading (TBD-AC-12) |
+
+Same suite on the 40 generic plates (construction pack): every rate 100 %, median block 4 0.038 s, blocks 1 to 5 22.6 s. On the 24 construction base plates: every rate 100 %, median block 4 0.040 s, blocks 1 to 5 25.4 s. Block 5 times were taken with 4 drawings at once on a shared machine, and before the block 5 sandbox hardening of 2026-11-27, which adds about 2 to 3 s per script (see [phase-6.md](phase-6.md) §7); the suite was not re-run after it. The Phase 2 to 4 caveat applies: the drawings come from the generator the rules expect.
+
+### Verification (builder's runs)
+
+```text
+pytest blocks/b4_generation/tests: 16 passed. blocks/b5_opencad/tests: 10 passed. eval/tests/test_eval_generation.py: 3 passed.
+pytest blocks/b6_solvers/tests orchestrator/tests/test_no_template_run.py (with b4): 34 passed. test_console_api.py + test_orchestrator.py: 13 passed.
+Blocks 1 to 6 on con-iso-base_plate-003: margin 0.36 at 15 mm, 1.34 with a 30 mm override (unchanged).
+python -m edp_orchestrator --file syn-iso-bracket-002.dxf --real-blocks --domain-pack sheet_metal --approve-as design-lead: b1 to b8 ok, run completed; blocks 6 to 8 passed through.
+ruff check and format, mypy (b4, b5, b6, eval src): clean.
+```
+
+After the block 5 hardening, the coordinator re-ran `uv run --frozen pytest blocks/b5_opencad orchestrator/tests/test_platform_security.py blocks/b4_generation/tests eval/tests/test_eval_generation.py` (2026-11-27): exit 0, 72 tests passed (counted from the progress line; the run printed no totals line).
+
+### Still open
+
+Load cases and most material values for the sheet_metal pack (OD-68); block 2 roles for brackets; other sheet-metal shapes; the LLM path with its repair loop; OpenSCAD; glTF and thumbnails; the benchmark harness (deck F-22); real drawings (OD-7). `eval/pyproject.toml` does not declare the block packages the generation suite imports (they come from the workspace root).
+
+## 8. Block 5 sandbox hardening (2026-11-27)
+
+Block 5 now runs a static check of the script before any process starts (`SCRIPT_REFUSED`), starts the runner as `python -I -S` with a minimal environment, applies the time limit to the whole process tree, and measures the STEP in a separate check process that never runs generated code. Every template script passes the static check (plate, bracket, and the scripts block 4 writes for 24 synthetic drawings). Block 5 takes about 2 to 3 s longer per script. Details, measurements and what is still open (file and network access past the static check need an OS sandbox, OD-21, OD-67): [phase-6.md](phase-6.md) §7 and [security/r1-security-review.md](../security/r1-security-review.md) findings 4 to 6.

@@ -8,11 +8,18 @@ The chat panel asks the Data Catalogue for cited answers about a run, through th
 Gateway (ADR-0009). Sample drawings are synthetic data; uploads are treated as client data
 (OD-39): their text is redacted like any other, and their images would be refused.
 
+Audit trail (plan Phase 6 Audit task 1): ``/api/runs/{id}/lineage`` (JSON), ``lineage.jsonl`` and
+``openlineage.json`` export a run's element-level lineage (``edp_catalogue.lineage``). The review
+queue (``/api/review-queue``) lists runs waiting for a reviewer; ``/api/runs/{id}/resume`` continues
+a run that stopped mid-block, for example when the server was restarted during a run.
+
 Usage: ``uv run python -m edp_orchestrator.server --data-dir var [--port 8765] [--golden DIR ...]``
 """
 
 import argparse
+import ipaddress
 import json
+import logging
 import os
 import threading
 import time
@@ -20,22 +27,28 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from edp_b1_parser.mesh import Mesh, mesh_of
 from edp_catalogue import Catalogue
 from edp_catalogue.answer import CitedAnswer, Turn, cited_answer, facts_from_run
+from edp_catalogue.lineage import lineage_records, openlineage_events, to_jsonl
 from edp_contracts import Block
 from edp_contracts.registry import discover_blocks
 from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
 from edp_gateway import DataClass, Gateway, GatewayConfig, GatewayError
 from edp_kit import InMemoryEventBus, OverrideError, parse_overrides
+from edp_orchestrator.audit import run_lineage
 from edp_orchestrator.graph import Orchestrator, RunStatus
 from edp_orchestrator.stubs import stub_blocks
+
+log = logging.getLogger(__name__)
 
 CONSOLE_DIST = Path(__file__).resolve().parents[3] / "console" / "dist"
 POLL_SECONDS = 0.2
@@ -52,6 +65,9 @@ class StartedRun(BaseModel):
 class ReviewDecision(BaseModel):
     decision: Literal["approve", "reject"]
     reviewer: str
+    # The block whose review stop the reviewer saw. The console sends it; when it is left out, the
+    # block stopped when the request arrives is used. A decision for an earlier stop is refused.
+    block: str | None = None
 
 
 class BlockInfo(BaseModel):
@@ -102,6 +118,36 @@ class Rerun(BaseModel):
     overrides: dict[str, float]
 
 
+class QueueFlag(BaseModel):
+    code: str
+    message: str
+    severity: str
+
+
+class QueueItem(BaseModel):
+    """A run waiting for a reviewer (plan Phase 6 "review queue for flags"; AC-P6-07)."""
+
+    run_id: str
+    filename: str
+    block: str
+    flags: list[QueueFlag]
+    started: float
+    parent: str | None = None
+    overrides: dict[str, float] = {}
+
+
+class RunRecord(BaseModel):
+    """What the console knows about a run beyond its checkpoint, kept in ``console_runs.jsonl`` so
+    runs survive a restart. Block results and the review stop are in the orchestrator's checkpoint."""
+
+    run_id: str
+    upload: IngestResult
+    data_class: DataClass
+    params: dict
+    started: float
+    parent: str | None = None
+
+
 class Console:
     def __init__(
         self, data_dir: Path, golden: Path | list[Path] | None = None, gateway: Gateway | None = None
@@ -118,7 +164,10 @@ class Console:
             self.blocks, self.catalogue, self.bus, data_dir / "checkpoints.sqlite"
         )
         self.golden = [golden] if isinstance(golden, Path) else list(golden or [])
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # one pipeline run at a time (the load test measures the queue)
+        # Guards writes that request threads make side by side: Fabric ingest of the same file lands on the
+        # same commit folder, and appends to console_runs.jsonl lost lines at 50 concurrent requests.
+        self.write_lock = threading.Lock()
         self.running: set[str] = set()
         self.uploads: dict[str, IngestResult] = {}
         self.data_class: dict[str, DataClass] = {}
@@ -127,6 +176,37 @@ class Console:
         self.parent: dict[str, str] = {}
         self.meshes: dict[str, Mesh] = {}
         self._gateway = gateway
+        self.records = data_dir / "console_runs.jsonl"
+        self.skipped_records: list[int] = []  # line numbers of console_runs.jsonl that did not parse
+        self._load_records()
+
+    def _load_records(self) -> None:
+        """Runs from earlier sessions on this data folder. A run that was mid-block when the
+        server stopped shows as stopped (its checkpoint keeps every completed block).
+
+        A line that does not parse (cut short when the server was killed or the disk filled during an
+        append, or written by an older version) is skipped and logged, so the server still starts on the
+        folder; the runs on the other lines stay listed."""
+        if not self.records.is_file():
+            return
+        for number, line in enumerate(self.records.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                rec = RunRecord.model_validate_json(line)
+            except ValueError as exc:  # pydantic ValidationError is a ValueError
+                self.skipped_records.append(number)
+                log.warning("%s line %d skipped: not a run record (%s)", self.records.name, number, exc)
+                continue
+            self._remember(rec)
+
+    def _remember(self, rec: RunRecord) -> None:
+        self.uploads[rec.run_id] = rec.upload
+        self.data_class[rec.run_id] = rec.data_class
+        self.params[rec.run_id] = rec.params
+        self.started[rec.run_id] = rec.started
+        if rec.parent:
+            self.parent[rec.run_id] = rec.parent
 
     def gateway(self) -> Gateway:
         """The Model Gateway, created on first use from ``.env`` (it needs ``OPENAI_API_KEY``)."""
@@ -165,7 +245,7 @@ class Console:
         )
 
     def runs(self) -> list[RunSummary]:
-        """Runs started in this console session, newest first."""
+        """Runs started on this data folder, newest first (kept across restarts)."""
         out = []
         for run_id, up in self.uploads.items():
             out.append(
@@ -210,7 +290,8 @@ class Console:
     def start(
         self, filename: str, data: bytes, data_class: DataClass = "client", domain_pack: str | None = None
     ) -> StartedRun:
-        upload = self.fabric.ingest(filename, data, uploader="console")
+        with self.write_lock:
+            upload = self.fabric.ingest(filename, data, uploader="console")
         # Blocks 4 to 8 run only for a run that names its domain pack (edp_kit.passthrough).
         params: dict = {"data_class": data_class}
         if domain_pack:
@@ -226,16 +307,24 @@ class Console:
         if not params.get("domain_pack"):
             raise OverrideError("changes need a run with a domain pack (blocks 4 to 8)")
         params["overrides"] = parse_overrides(changes)
-        new = self._launch(self.uploads[run_id], params)
-        self.parent[new.run_id] = run_id
-        return new
+        return self._launch(self.uploads[run_id], params, parent=run_id)
 
-    def _launch(self, upload: IngestResult, params: dict) -> StartedRun:
+    def _launch(self, upload: IngestResult, params: dict, parent: str | None = None) -> StartedRun:
         run_id = f"run-{uuid.uuid4().hex[:8]}"
-        self.uploads[run_id] = upload
-        self.data_class[run_id] = params["data_class"]
-        self.params[run_id] = params
-        self.started[run_id] = time.time()
+        rec = RunRecord(
+            run_id=run_id,
+            upload=upload,
+            data_class=params["data_class"],
+            params=params,
+            started=time.time(),
+            parent=parent,
+        )
+        with self.write_lock, self.records.open("a+b") as f:
+            # A line cut short by an earlier crash has no newline: start on a new line so this record
+            # does not join it (and is not skipped with it on the next start).
+            torn = f.seek(0, os.SEEK_END) > 0 and f.seek(-1, os.SEEK_END) >= 0 and f.read(1) != b"\n"
+            f.write((b"\n" if torn else b"") + (rec.model_dump_json() + "\n").encode("utf-8"))
+        self._remember(rec)
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
@@ -244,18 +333,73 @@ class Console:
         ).start()
         return StartedRun(run_id=run_id, upload=upload)
 
-    def review(self, run_id: str, decision: ReviewDecision) -> None:
+    def review(self, run_id: str, decision: ReviewDecision, block: str | None = None) -> None:
+        """Apply a decision to the review stop of ``block`` (default: ``decision.block``). Two decisions
+        queued for one stop cannot reach the next one: the orchestrator refuses the second, so a
+        second approval of block 6 never signs off block 8."""
+        stop = block or decision.block
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
-            args=(run_id, lambda: self.orchestrator.review(run_id, decision.decision, decision.reviewer)),
+            args=(
+                run_id,
+                lambda: self.orchestrator.review(run_id, decision.decision, decision.reviewer, block=stop),
+            ),
             daemon=True,
         ).start()
+
+    def resume(self, run_id: str) -> None:
+        """Continue a run that stopped mid-block (an error, or a server restart) from its checkpoint."""
+        self.running.add(run_id)
+        threading.Thread(
+            target=self._work, args=(run_id, lambda: self.orchestrator.resume(run_id)), daemon=True
+        ).start()
+
+    def review_queue(self) -> list[QueueItem]:
+        """Runs waiting for a reviewer, newest first, with the flags of the block that stopped."""
+        out = []
+        for summary in self.runs():
+            if summary.state != "awaiting_review" or summary.running:
+                continue
+            last = (self.orchestrator.status(summary.run_id).results or [{}])[-1]
+            flags = [
+                QueueFlag(
+                    code=f.get("code", ""), message=f.get("message", ""), severity=f.get("severity", "")
+                )
+                for f in last.get("flags", [])
+            ]
+            out.append(
+                QueueItem(
+                    run_id=summary.run_id,
+                    filename=summary.filename,
+                    block=last.get("block", ""),
+                    flags=flags,
+                    started=summary.started,
+                    parent=summary.parent,
+                    overrides=summary.overrides,
+                )
+            )
+        return out
+
+    def _read(self, uri: str) -> bytes | None:
+        return self.fabric.read(uri) if uri.startswith("fabric://") else None
+
+    def lineage(self, run_id: str, entities: bool = False) -> list[dict]:
+        """Element-level lineage records of a run (plan Phase 6 Audit task 1; edp_catalogue.lineage)."""
+        run = run_lineage(self.orchestrator, run_id)
+        return lineage_records(self.catalogue, run, self._read, entities=entities)
+
+    def openlineage(self, run_id: str) -> list[dict]:
+        return openlineage_events(self.catalogue, run_lineage(self.orchestrator, run_id))
 
     def _work(self, run_id: str, fn) -> None:  # noqa: ANN001
         try:
             with self.lock:
                 fn()
+        except ValueError as exc:
+            # A stale request: a decision for a stop the run has already left, or a resume of a run that
+            # is no longer stopped mid-block (Orchestrator.review and resume run nothing then).
+            log.warning("run %s: request not applied: %s", run_id, exc)
         finally:
             self.running.discard(run_id)
 
@@ -296,8 +440,87 @@ class Console:
             time.sleep(POLL_SECONDS)
 
 
-def create_app(console: Console) -> FastAPI:
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Origin ports trusted besides the server's own: the console's Vite dev server (``npm run dev``). Its
+# ``/api`` proxy (console/vite.config.ts) rewrites Host to the API's address but passes the page's Origin
+# through. console/vite.config.ts sets no port, so this is Vite's own default dev-server port.
+DEV_ORIGIN_PORTS = frozenset({5173})
+
+
+def is_loopback(name: str | None) -> bool:
+    """``localhost`` or any loopback IP address (127.0.0.0/8, ::1), not only the three usual names."""
+    if not name:
+        return False
+    if name.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def _port(url: str) -> int | None:
+    try:
+        parts = urlsplit(url)
+        return parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+    except ValueError:
+        return None
+
+
+def local_only_refusal(method: str, host: str | None, origin: str | None) -> tuple[int, str] | None:
+    """Why a request to a console bound to the loopback interface is refused, or None.
+
+    The API has no sign-in (single-user local POC). Without this check any web page open in the
+    engineer's browser could start, resume or review runs with a cross-site form post (a "simple"
+    request needs no CORS preflight), and a page on a domain re-bound to 127.0.0.1 (DNS rebinding)
+    could also read the results. So the Host must be a loopback address, and a state-changing request
+    that carries an Origin must come from the console itself: a loopback origin on the same port as
+    the Host, or on the Vite dev server's port (``DEV_ORIGIN_PORTS``). Another local web server (a dev
+    server on port 3000, say) is a different origin and is refused (security review 2026-11-27,
+    docs/security/r1-security-review.md finding 10). Requests without an Origin (curl) pass."""
+    try:
+        name = urlsplit(f"//{host}").hostname if host else None
+    except ValueError:
+        name = None
+    if not is_loopback(name):
+        return 400, "the console API answers only on its loopback address"
+    if method in SAFE_METHODS or origin is None:
+        return None
+    try:
+        origin_name = urlsplit(origin).hostname
+    except ValueError:
+        origin_name = None
+    port = _port(origin)
+    if not is_loopback(origin_name) or port is None:
+        return 403, "cross-site requests are refused"
+    if port != _port(f"http://{host}") and port not in DEV_ORIGIN_PORTS:
+        return 403, "cross-site requests are refused"
+    return None
+
+
+class LocalOnly:
+    """ASGI middleware applying ``local_only_refusal`` (pure ASGI, so the SSE stream is untouched)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            refusal = local_only_refusal(scope["method"], headers.get("host"), headers.get("origin"))
+            if refusal:
+                status, detail = refusal
+                await JSONResponse({"detail": detail}, status_code=status)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def create_app(console: Console, local_only: bool = False) -> FastAPI:
+    """The console API. ``local_only`` (on when the server binds a loopback address, see ``main``)
+    refuses requests that do not come from this machine's own browser pages (``LocalOnly``)."""
     app = FastAPI(title="EDP console API")
+    if local_only:
+        app.add_middleware(LocalOnly)
 
     @app.get("/api/blocks", response_model=list[BlockInfo])
     def blocks() -> list[BlockInfo]:
@@ -347,9 +570,18 @@ def create_app(console: Console) -> FastAPI:
 
     @app.post("/api/runs/{run_id}/review")
     def review(run_id: str, decision: ReviewDecision) -> dict[str, str]:
-        if console.orchestrator.status(run_id).state != "awaiting_review":
+        status = console.orchestrator.status(run_id)
+        if status.state != "awaiting_review":
             raise HTTPException(status_code=409, detail=f"run {run_id} is not waiting for review")
-        console.review(run_id, decision)
+        stopped = (status.results or [{}])[-1].get("block")
+        if decision.block is not None and decision.block != stopped:
+            raise HTTPException(
+                status_code=409,
+                detail=f"run {run_id} is waiting for review of {stopped}, not {decision.block}",
+            )
+        # Pin the decision to the stop seen now: a second request queued behind the first is refused
+        # by the orchestrator once the run has moved on to its next stop.
+        console.review(run_id, decision, block=decision.block or stopped)
         return {"run_id": run_id, "decision": decision.decision}
 
     @app.get("/api/runs", response_model=list[RunSummary])
@@ -407,6 +639,55 @@ def create_app(console: Console) -> FastAPI:
             headers={"Content-Disposition": f'attachment; filename="{run_id}-report.docx"'},
         )
 
+    @app.get("/api/runs/{run_id}/report.pdf")
+    def report_pdf(run_id: str) -> Response:
+        data = console.block_output(run_id, "b8_report", "pdf") if run_id in console.uploads else None
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"run {run_id} has no report PDF")
+        return Response(
+            content=data,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-report.pdf"'},
+        )
+
+    def known(run_id: str) -> None:
+        if run_id not in console.running and console.orchestrator.status(run_id).state == "unknown":
+            raise HTTPException(status_code=404, detail=f"unknown run {run_id}")
+
+    @app.get("/api/runs/{run_id}/lineage")
+    def lineage(run_id: str, entities: bool = False) -> list[dict]:
+        """Element-level lineage, one record per output item (plan Phase 6 Audit task 1; AC-P6-05)."""
+        known(run_id)
+        return console.lineage(run_id, entities=entities)
+
+    @app.get("/api/runs/{run_id}/lineage.jsonl")
+    def lineage_jsonl(run_id: str, entities: bool = False) -> Response:
+        known(run_id)
+        return Response(
+            content=to_jsonl(console.lineage(run_id, entities=entities)),
+            media_type="application/x-ndjson",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-lineage.jsonl"'},
+        )
+
+    @app.get("/api/runs/{run_id}/openlineage.json")
+    def openlineage(run_id: str) -> list[dict]:
+        """OpenLineage RunEvents (spec 2-0-2 shape; no client library, nothing sent to Marquez)."""
+        known(run_id)
+        return console.openlineage(run_id)
+
+    @app.get("/api/review-queue", response_model=list[QueueItem])
+    def review_queue() -> list[QueueItem]:
+        return console.review_queue()
+
+    @app.post("/api/runs/{run_id}/resume")
+    def resume(run_id: str) -> dict[str, str]:
+        known(run_id)
+        state = "running" if run_id in console.running else console.orchestrator.status(run_id).state
+        if state != "stopped":
+            raise HTTPException(status_code=409, detail=f"run {run_id} is {state}, not stopped mid-block")
+        console.resume(run_id)
+        return {"run_id": run_id, "resumed": "true"}
+
     @app.post("/api/runs/{run_id}/rerun", response_model=StartedRun)
     def rerun(run_id: str, body: Rerun) -> StartedRun:
         try:
@@ -445,11 +726,18 @@ def create_app(console: Console) -> FastAPI:
 
     @app.get("/api/artifact")
     def artifact(uri: str) -> dict:
-        if not uri.startswith("fabric://cleaned/"):
-            raise HTTPException(status_code=400, detail="only block outputs in the cleaned zone can be read")
+        refused = HTTPException(status_code=400, detail="only block outputs in the cleaned zone can be read")
+        # The prefix alone is not enough: "fabric://cleaned/../raw/..." passed it and served raw-zone
+        # files (security review 2026-11-26, docs/security/r1-security-review.md), so the resolved path
+        # must also lie in the cleaned zone.
+        if not uri.startswith("fabric://cleaned/") or ".." in uri.split("/"):
+            raise refused
         try:
-            return json.loads(console.fabric.read(uri))
-        except (FileNotFoundError, ValueError) as exc:
+            path = console.fabric.resolve(uri)
+            if not path.resolve().is_relative_to((console.fabric.root / "cleaned").resolve()):
+                raise refused
+            return json.loads(path.read_bytes())
+        except (OSError, ValueError) as exc:  # missing, a folder, or not JSON
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if CONSOLE_DIST.is_dir():
@@ -472,7 +760,12 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
-    uvicorn.run(create_app(Console(args.data_dir, args.golden)), host=args.host, port=args.port)
+    # Bound to this machine only (the default, or any loopback address such as 127.0.0.2): refuse cross-site
+    # and DNS-rebinding requests. On any other address the API is open to the network with no sign-in
+    # (docs/runbooks/console.md).
+    local_only = is_loopback(args.host)
+    app = create_app(Console(args.data_dir, args.golden), local_only=local_only)
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

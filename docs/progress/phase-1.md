@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Plan reference | plan §6 Phase 1 (4 weeks, R1) |
-| Status | In progress. Walking skeleton, console shell and Model Gateway (in-process, ADR-0009) built; MCP wrappers, chat panel and the nightly benchmark not started |
-| Last updated | 2026-11-25 |
+| Status | In progress. Walking skeleton, console shell, Model Gateway (in-process, ADR-0009), chat panel and MCP wrappers (stdio only, ADR-0012) built; the nightly benchmark not started |
+| Last updated | 2026-11-27 |
 
 ## 1. Approach
 
@@ -60,7 +60,7 @@ report traces back to: <file hash>@<commit>
 
 1. **Model Gateway: built 2026-11-25** (§7). Still open: nightly benchmark job (DeepEval), Presidio and NeMo Guardrails (OD-51), image masking for client drawings (OD-51).
 2. **Console shell: built 2026-11-25** ([console/README.md](../../console/README.md)). Pipeline map with live block status over SSE, drawing sheet with source tracing, inspector, review actions, run events; local console API `edp_orchestrator.server`. **Chat panel built 2026-11-25** (§8).
-3. **MCP wrappers** per block (plan §2.2, §3).
+3. **MCP wrappers** per block (plan §2.2, §3): **built 2026-11-27**, stdio only (§10, [ADR-0012](../adr/0012-mcp-wrappers.md), OD-69).
 4. When containers are available (OD-21): swap the adapters for NATS, SeaweedFS + lakeFS, PostgreSQL, Marquez, Langfuse, step-ca.
 
 ## 7. Model Gateway (2026-11-25)
@@ -122,3 +122,20 @@ Owner feedback: the console looked basic. Rebuilt the layout and the drawing vie
 | Finding | The Knowledge Graph ingests misread scans and unnamed models (OD-54) |
 
 Verification: `npm run test:e2e` 6 passed; headless Edge screenshots of a DXF run (feature selected), a STEP run (hole highlighted), a scan run (image under the read values) and a 390-pixel phone layout (no sideways scroll).
+
+## 10. MCP wrappers (2026-11-27)
+
+Built `mcp/` (`edp-mcp`, import `edp_mcp`) on the MCP Python SDK 2.3.0 (MIT), low-level `mcp.server.Server` ([ADR-0012](../adr/0012-mcp-wrappers.md), Proposed; [mcp/README.md](../../mcp/README.md)). Plan §3: every block has "an MCP tool with the same signature" as `POST /run` (plan-vs-deck I1).
+
+| Item | Detail |
+|---|---|
+| Tools | One per block registered under `edp.blocks` (`discover_blocks()`): `b1_parser` to `b8_report`. Name = block name; input schema `BlockRequest` (`run_id`, `inputs`, `params`); output schema `BlockResult`; description gives version, contract version, accepted and produced kinds. Plus `list_blocks` (each block's `BlockContract`) |
+| Call path | Arguments validated as `BlockRequest`, then `edp_kit.service.run_block` (the `POST /run` function) in a worker thread. Result as structured content and the same JSON as text. Bad request, wrong kind or block exception: tool result with `isError`; unknown tool: JSON-RPC invalid params |
+| Stubs | Not exposed: every block is registered, and the stubs would need an `edp-orchestrator` dependency (OD-69) |
+| Entry | `python -m edp_mcp --data-dir <folder>`: stdio only, no port (OD-21). `--data-dir` sets `EDP_DATA_DIR` as the CLI and console do; without it and without the variable, exit code 2 |
+| Licences | The SDK brings `pywin32` (Windows) and, through `pyjwt[crypto]`, `cffi`; both are reviewed licence exceptions pending sign-off (OD-64) |
+| Files | `mcp/src/edp_mcp/{server,__main__,__init__}.py`, `mcp/tests/test_edp_mcp.py`, `mcp/README.md`, `docs/adr/0012-mcp-wrappers.md` |
+
+Verification (builder's run): `uv run --frozen pytest mcp/tests -q`: 11 passed (in-process `mcp.Client` with a fake block: tool list, call with BlockRequest and BlockResult validation, locators carried, run events on a bus, list_blocks, bad request, wrong kind, block exception, unknown tool, reserved name; default discovery lists all 8 blocks; stdio subprocess `python -m edp_mcp` runs the real block 1 on `syn-iso-plate-000.dxf` ingested into the same Fabric and the geometry keeps the file's locator). `ruff check`, `ruff format --check`, `mypy mcp/src` clean. Licence gate PASSED.
+
+Still pending: MCP calls publish no `run.block.*` events to the console and write no catalogue run records (the stdio entry has no bus); direct calls bypass the orchestrator's review stops; no authentication or per-call identity (OD-69). `mcp/pyproject.toml` does not declare `anyio`, `mcp-types` (both come through `mcp`) or `edp-fabric` for its tests (comes from the workspace root); ruff sorts the SDK's `mcp` import as first-party because of the top-level `mcp/` folder (a `known-third-party` setting would fix the grouping). Neither affects the build today.

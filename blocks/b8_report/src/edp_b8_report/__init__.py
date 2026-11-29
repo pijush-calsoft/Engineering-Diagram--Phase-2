@@ -1,4 +1,4 @@
-"""Block 8: Insight and report, fact-checked descriptive report with DOCX export (plan Phase 6)."""
+"""Block 8: Insight and report, fact-checked descriptive report with DOCX and PDF export (plan Phase 6)."""
 
 from edp_b8_report.block import InsightReport
 from edp_b8_report.compose import compose

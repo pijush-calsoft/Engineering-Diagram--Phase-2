@@ -1,0 +1,715 @@
+{
+ "schema_version": "0.1.0",
+ "envelopes": [
+  {
+   "load_case_id": "BP-UPLIFT-ILLUSTRATIVE",
+   "load_case_row": {
+    "file_id": "a1f33821035fc3567959dfe2d0e8afd43264514198fca09cdb297374587848b3",
+    "version": "construction/load_cases.json@a1f33821035f",
+    "view": null,
+    "layer": null,
+    "handle": "BP-UPLIFT-ILLUSTRATIVE",
+    "bbox": null,
+    "confidence": 1.0
+   },
+   "illustrative_load": true,
+   "quantity": "stress",
+   "variables": [
+    {
+     "name": "thickness",
+     "unit": "mm",
+     "low": 12.0,
+     "high": 30.0,
+     "nominal": 15.0,
+     "source": {
+      "file_id": "c4f4845f95db767611470abce05249949210e013bda091f9c2de5a0d5ba5dee5",
+      "version": "3f32516f919dcc56dd74",
+      "view": "Model",
+      "layer": "DIMENSIONS",
+      "handle": "9E",
+      "bbox": [
+       580.0,
+       -1.3825825214724778,
+       591.3825825214725,
+       16.38258252147248
+      ],
+      "confidence": 1.0
+     }
+    }
+   ],
+   "doe_method": "SciPy QMC Latin hypercube over thickness (one variable); hold-out points drawn from its interior points; spot checks at the predicted boundary and the band edges",
+   "points": [
+    {
+     "inputs": {
+      "thickness": 12.735130922224823
+     },
+     "outputs": {
+      "max_von_mises_MPa": 1348.382252462591,
+      "max_displacement_mm": 4.208192000027463,
+      "allowable_MPa": 355.0,
+      "margin": 0.2632784578346777,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-414124d0ff",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=0.849009",
+     "seconds": 66.6
+    },
+    {
+     "inputs": {
+      "thickness": 14.461906216759976
+     },
+     "outputs": {
+      "max_von_mises_MPa": 1077.9626417140385,
+      "max_displacement_mm": 2.900254000014487,
+      "allowable_MPa": 355.0,
+      "margin": 0.329324956415488,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-d29e01a86e",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=0.964127",
+     "seconds": 56.28
+    },
+    {
+     "inputs": {
+      "thickness": 19.590784911058158
+     },
+     "outputs": {
+      "max_von_mises_MPa": 666.3760816557531,
+      "max_displacement_mm": 1.1991750000271917,
+      "allowable_MPa": 345.0,
+      "margin": 0.5177256649770114,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-c3909f887c",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.30605",
+     "seconds": 43.35
+    },
+    {
+     "inputs": {
+      "thickness": 23.959118788048393
+     },
+     "outputs": {
+      "max_von_mises_MPa": 385.14501704814705,
+      "max_displacement_mm": 0.6710714001081707,
+      "allowable_MPa": 345.0,
+      "margin": 0.8957664898384794,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-a06d8d0257",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.59727",
+     "seconds": 22.01
+    },
+    {
+     "inputs": {
+      "thickness": 26.13607020746149
+     },
+     "outputs": {
+      "max_von_mises_MPa": 322.969253371268,
+      "max_displacement_mm": 0.5229036045225687,
+      "allowable_MPa": 345.0,
+      "margin": 1.0682131391727454,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-7864b9c9b0",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.7424",
+     "seconds": 20.58
+    },
+    {
+     "inputs": {
+      "thickness": 29.234617645559346
+     },
+     "outputs": {
+      "max_von_mises_MPa": 273.620928284919,
+      "max_displacement_mm": 0.38133620021404163,
+      "allowable_MPa": 345.0,
+      "margin": 1.2608684655903024,
+      "load_kN": 100.0
+     },
+     "solver_run_id": "ccx-201daa7df7",
+     "role": "train",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.94897",
+     "seconds": 12.45
+    },
+    {
+     "inputs": {
+      "thickness": 16.066300263655265
+     },
+     "outputs": {
+      "max_von_mises_MPa": 870.742129416402,
+      "max_displacement_mm": 2.1317710000008843,
+      "allowable_MPa": 345.0,
+      "margin": 0.39621374497089,
+      "load_kN": 100.0,
+      "predicted_MPa": 925.7813385841016,
+      "predicted_low_MPa": 830.9030514190521,
+      "predicted_high_MPa": 1031.4934882075927,
+      "predicted_margin": 0.37265819219001123
+     },
+     "solver_run_id": "ccx-debc47d40c",
+     "role": "holdout",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.07109",
+     "seconds": 46.46
+    },
+    {
+     "inputs": {
+      "thickness": 20.292995870384352
+     },
+     "outputs": {
+      "max_von_mises_MPa": 589.1651028218242,
+      "max_displacement_mm": 1.0817710000004852,
+      "allowable_MPa": 345.0,
+      "margin": 0.5855743973083469,
+      "load_kN": 100.0,
+      "predicted_MPa": 609.9745242845795,
+      "predicted_low_MPa": 552.8274349358126,
+      "predicted_high_MPa": 673.0290444420493,
+      "predicted_margin": 0.5655973918003214
+     },
+     "solver_run_id": "ccx-8d72072c7f",
+     "role": "holdout",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.35287",
+     "seconds": 30.03
+    },
+    {
+     "inputs": {
+      "thickness": 24.94663634781028
+     },
+     "outputs": {
+      "max_von_mises_MPa": 354.912498213497,
+      "max_displacement_mm": 0.5981285000014005,
+      "allowable_MPa": 345.0,
+      "margin": 0.9720705856700089,
+      "load_kN": 100.0,
+      "predicted_MPa": 352.01511761245195,
+      "predicted_low_MPa": 319.27171654538193,
+      "predicted_high_MPa": 388.1165684467853,
+      "predicted_margin": 0.9800715444835663
+     },
+     "solver_run_id": "ccx-e3ecd2e0ae",
+     "role": "holdout",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.66311",
+     "seconds": 20.65
+    },
+    {
+     "inputs": {
+      "thickness": 25.199150594742452
+     },
+     "outputs": {
+      "max_von_mises_MPa": 349.68323518703556,
+      "max_displacement_mm": 0.581079501576521,
+      "allowable_MPa": 345.0,
+      "margin": 0.9866072069925496,
+      "load_kN": 100.0,
+      "predicted_MPa": 344.9998782028062,
+      "predicted_low_MPa": 312.9102922633504,
+      "predicted_high_MPa": 380.3803163488716,
+      "predicted_margin": 1.000000353035469
+     },
+     "solver_run_id": "ccx-6c410f9614",
+     "role": "spot_check",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.67994",
+     "seconds": 11.26
+    },
+    {
+     "inputs": {
+      "thickness": 24.08480815609731
+     },
+     "outputs": {
+      "max_von_mises_MPa": 375.6915101652603,
+      "max_displacement_mm": 0.6618565000747864,
+      "allowable_MPa": 345.0,
+      "margin": 0.9183066177040848,
+      "load_kN": 100.0,
+      "predicted_MPa": 380.36628849054193,
+      "predicted_low_MPa": 344.9998736234991,
+      "predicted_high_MPa": 419.35816352778977,
+      "predicted_margin": 0.9070204443435546
+     },
+     "solver_run_id": "ccx-d0f06a8532",
+     "role": "spot_check",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.60565",
+     "seconds": 11.54
+    },
+    {
+     "inputs": {
+      "thickness": 26.653267923032626
+     },
+     "outputs": {
+      "max_von_mises_MPa": 312.21089418470314,
+      "max_displacement_mm": 0.4951694001246972,
+      "allowable_MPa": 345.0,
+      "margin": 1.1050222987923635,
+      "load_kN": 100.0,
+      "predicted_MPa": 312.9147589860766,
+      "predicted_low_MPa": 283.81348569912143,
+      "predicted_high_MPa": 344.9999782431675,
+      "predicted_margin": 1.1025366816122313
+     },
+     "solver_run_id": "ccx-531ca4b091",
+     "role": "spot_check",
+     "model_version": "fabric://cleaned/run-run-b7-1795751405/b3af49cb7bb12d8a25bd/b5_opencad.model-0.step#sha256=361684e1ee6fedc3#z_scale=1.77688",
+     "seconds": 9.77
+    }
+   ],
+   "surrogate": {
+    "method": "scikit-learn GaussianProcessRegressor (linear + RBF + white noise kernel, normalised target, log thickness input); interval widened by the leave-one-out scatter of the interior training points",
+    "target": "log max_von_mises_MPa per kN of load",
+    "train_points": 6,
+    "holdout_points": 3,
+    "holdout_error": 0.06320953966542092,
+    "holdout_error_definition": "maximum over the hold-out points of |predicted - solved| / solved for the peak von Mises stress at the load case's load; predicted = exp of the GP mean of the log stress (TBD-AC-5 open)",
+    "interval_level": 0.9,
+    "interval_coverage": 1.0,
+    "registry_uri": "models:/edp-b7-construction-BP-UPLIFT-ILLUSTRATIVE/1",
+    "training_data_version": "sha256:504e15d4278d057adbaba982011e14615bbd5097cf8b8ffee4ee91dda59a6366"
+   },
+   "sensitivity": {
+    "method": "SALib Sobol (Saltelli sampling) on the surrogate; load range from doe.json (OD-65)",
+    "output": "margin",
+    "first_order": {
+     "thickness": 0.6437920261281355,
+     "axial_tension_kN": 0.2875588305098331
+    },
+    "total_order": {
+     "thickness": 0.7102661526029111,
+     "axial_tension_kN": 0.3557666671240739
+    },
+    "samples": 4096
+   },
+   "curve": [
+    {
+     "inputs": {
+      "thickness": 12.0
+     },
+     "predicted_margin": 0.23481684691319676,
+     "margin_low": 0.21159433806571798,
+     "margin_high": 0.2605880294260538,
+     "capacity": {
+      "axial_tension_kN": 23.481684691319675,
+      "axial_tension_kN_low": 21.159433806571798,
+      "axial_tension_kN_high": 26.05880294260538
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 12.6
+     },
+     "predicted_margin": 0.2580038953003382,
+     "margin_low": 0.23398247495836247,
+     "margin_high": 0.28449143467686366,
+     "capacity": {
+      "axial_tension_kN": 25.80038953003382,
+      "axial_tension_kN_low": 23.398247495836248,
+      "axial_tension_kN_high": 28.449143467686365
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 13.2
+     },
+     "predicted_margin": 0.28144644170327804,
+     "margin_low": 0.255092139303714,
+     "margin_high": 0.31052348286250553,
+     "capacity": {
+      "axial_tension_kN": 28.144644170327805,
+      "axial_tension_kN_low": 25.5092139303714,
+      "axial_tension_kN_high": 31.052348286250552
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 13.8
+     },
+     "predicted_margin": 0.30463783783453235,
+     "margin_low": 0.27606391287968074,
+     "margin_high": 0.3361692996105091,
+     "capacity": {
+      "axial_tension_kN": 30.463783783453234,
+      "axial_tension_kN_low": 27.606391287968073,
+      "axial_tension_kN_high": 33.616929961050914
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 14.4
+     },
+     "predicted_margin": 0.32707060091966633,
+     "margin_low": 0.29665589049121094,
+     "margin_high": 0.36060358622516886,
+     "capacity": {
+      "axial_tension_kN": 32.70706009196663,
+      "axial_tension_kN_low": 29.665589049121095,
+      "axial_tension_kN_high": 36.06035862251689
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 15.0
+     },
+     "predicted_margin": 0.348371367780815,
+     "margin_low": 0.3155267278032689,
+     "margin_high": 0.3846349586116378,
+     "capacity": {
+      "axial_tension_kN": 34.8371367780815,
+      "axial_tension_kN_low": 31.55267278032689,
+      "axial_tension_kN_high": 38.463495861163786
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 15.6
+     },
+     "predicted_margin": 0.36846573297840846,
+     "margin_low": 0.33212333010268785,
+     "margin_high": 0.4087848822223316,
+     "capacity": {
+      "axial_tension_kN": 36.84657329784085,
+      "axial_tension_kN_low": 33.212333010268786,
+      "axial_tension_kN_high": 40.87848822223316
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 16.2
+     },
+     "predicted_margin": 0.3767881215893824,
+     "margin_low": 0.33782701453400493,
+     "margin_high": 0.42024255747186523,
+     "capacity": {
+      "axial_tension_kN": 37.67881215893824,
+      "axial_tension_kN_low": 33.78270145340049,
+      "axial_tension_kN_high": 42.02425574718652
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 16.8
+     },
+     "predicted_margin": 0.39545881483190876,
+     "margin_low": 0.3537255688092821,
+     "margin_high": 0.4421158322105274,
+     "capacity": {
+      "axial_tension_kN": 39.545881483190875,
+      "axial_tension_kN_low": 35.37255688092821,
+      "axial_tension_kN_high": 44.21158322105274
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 17.4
+     },
+     "predicted_margin": 0.4152570128009437,
+     "margin_low": 0.37207165864933983,
+     "margin_high": 0.4634547745623331,
+     "capacity": {
+      "axial_tension_kN": 41.52570128009437,
+      "axial_tension_kN_low": 37.207165864933984,
+      "axial_tension_kN_high": 46.34547745623331
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 18.0
+     },
+     "predicted_margin": 0.43752801117046625,
+     "margin_low": 0.3937858569391826,
+     "margin_high": 0.48612909068582627,
+     "capacity": {
+      "axial_tension_kN": 43.75280111704662,
+      "axial_tension_kN_low": 39.37858569391826,
+      "axial_tension_kN_high": 48.612909068582624
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 18.6
+     },
+     "predicted_margin": 0.46359431839122084,
+     "margin_low": 0.4191866355755741,
+     "margin_high": 0.5127064505516025,
+     "capacity": {
+      "axial_tension_kN": 46.35943183912208,
+      "axial_tension_kN_low": 41.91866355755741,
+      "axial_tension_kN_high": 51.270645055160244
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 19.2
+     },
+     "predicted_margin": 0.4945595165525479,
+     "margin_low": 0.44838312320321533,
+     "margin_high": 0.5454913504892057,
+     "capacity": {
+      "axial_tension_kN": 49.455951655254786,
+      "axial_tension_kN_low": 44.838312320321535,
+      "axial_tension_kN_high": 54.54913504892057
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 19.8
+     },
+     "predicted_margin": 0.5311480152565872,
+     "margin_low": 0.4817170750985594,
+     "margin_high": 0.5856512643926733,
+     "capacity": {
+      "axial_tension_kN": 53.11480152565872,
+      "axial_tension_kN_low": 48.171707509855935,
+      "axial_tension_kN_high": 58.56512643926733
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 20.4
+     },
+     "predicted_margin": 0.5735873190200776,
+     "margin_low": 0.5197581873290523,
+     "margin_high": 0.6329913035739313,
+     "capacity": {
+      "axial_tension_kN": 57.35873190200776,
+      "axial_tension_kN_low": 51.97581873290523,
+      "axial_tension_kN_high": 63.29913035739313
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 21.0
+     },
+     "predicted_margin": 0.6215401941364431,
+     "margin_low": 0.5628039994886341,
+     "margin_high": 0.686406303576684,
+     "capacity": {
+      "axial_tension_kN": 62.15401941364431,
+      "axial_tension_kN_low": 56.28039994886341,
+      "axial_tension_kN_high": 68.6406303576684
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 21.6
+     },
+     "predicted_margin": 0.6741028126396914,
+     "margin_low": 0.6104096574210053,
+     "margin_high": 0.7444420259152761,
+     "capacity": {
+      "axial_tension_kN": 67.41028126396914,
+      "axial_tension_kN_low": 61.040965742100525,
+      "axial_tension_kN_high": 74.44420259152761
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 22.2
+     },
+     "predicted_margin": 0.7298870583993226,
+     "margin_low": 0.6613034014862349,
+     "margin_high": 0.8055835140444305,
+     "capacity": {
+      "axial_tension_kN": 72.98870583993225,
+      "axial_tension_kN_low": 66.13034014862349,
+      "axial_tension_kN_high": 80.55835140444304
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 22.799999999999997
+     },
+     "predicted_margin": 0.787191716539005,
+     "margin_low": 0.7136799824210492,
+     "margin_high": 0.8682754369619385,
+     "capacity": {
+      "axial_tension_kN": 78.7191716539005,
+      "axial_tension_kN_low": 71.36799824210492,
+      "axial_tension_kN_high": 86.82754369619386
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 23.4
+     },
+     "predicted_margin": 0.8442409052061121,
+     "margin_low": 0.7656829270294003,
+     "margin_high": 0.9308588200973014,
+     "capacity": {
+      "axial_tension_kN": 84.4240905206112,
+      "axial_tension_kN_low": 76.56829270294003,
+      "axial_tension_kN_high": 93.08588200973014
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 24.0
+     },
+     "predicted_margin": 0.8994418684122084,
+     "margin_low": 0.8158135939827714,
+     "margin_high": 0.9916427975946781,
+     "capacity": {
+      "axial_tension_kN": 89.94418684122084,
+      "axial_tension_kN_low": 81.58135939827714,
+      "axial_tension_kN_high": 99.16427975946782
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 24.6
+     },
+     "predicted_margin": 0.95160324278727,
+     "margin_low": 0.8630969172994941,
+     "margin_high": 1.0491854547651258,
+     "capacity": {
+      "axial_tension_kN": 95.160324278727,
+      "axial_tension_kN_low": 86.3096917299494,
+      "axial_tension_kN_high": 104.91854547651258
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 25.2
+     },
+     "predicted_margin": 1.0000662363520514,
+     "margin_low": 0.9070467761485821,
+     "margin_high": 1.1026250281578935,
+     "capacity": {
+      "axial_tension_kN": 100.00662363520514,
+      "axial_tension_kN_low": 90.70467761485821,
+      "axial_tension_kN_high": 110.26250281578936
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 25.799999999999997
+     },
+     "predicted_margin": 1.044729342184284,
+     "margin_low": 0.9475846060676124,
+     "margin_high": 1.1518331887537319,
+     "capacity": {
+      "axial_tension_kN": 104.4729342184284,
+      "axial_tension_kN_low": 94.75846060676125,
+      "axial_tension_kN_high": 115.18331887537319
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 26.4
+     },
+     "predicted_margin": 1.0859784898952078,
+     "margin_low": 0.9850002567039843,
+     "margin_high": 1.197308602194099,
+     "capacity": {
+      "axial_tension_kN": 108.59784898952078,
+      "axial_tension_kN_low": 98.50002567039843,
+      "axial_tension_kN_high": 119.7308602194099
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 27.0
+     },
+     "predicted_margin": 1.1245559304006236,
+     "margin_low": 1.0199296125240658,
+     "margin_high": 1.2399150147916436,
+     "capacity": {
+      "axial_tension_kN": 112.45559304006237,
+      "axial_tension_kN_low": 101.99296125240657,
+      "axial_tension_kN_high": 123.99150147916436
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 27.6
+     },
+     "predicted_margin": 1.161407162908173,
+     "margin_low": 1.0532761872800984,
+     "margin_high": 1.28063903308934,
+     "capacity": {
+      "axial_tension_kN": 116.14071629081731,
+      "axial_tension_kN_low": 105.32761872800984,
+      "axial_tension_kN_high": 128.06390330893402
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 28.2
+     },
+     "predicted_margin": 1.197538415114325,
+     "margin_low": 1.086044530594357,
+     "margin_high": 1.3204783185913138,
+     "capacity": {
+      "axial_tension_kN": 119.75384151143248,
+      "axial_tension_kN_low": 108.60445305943568,
+      "axial_tension_kN_high": 132.04783185913138
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 28.8
+     },
+     "predicted_margin": 1.2339042562590181,
+     "margin_low": 1.1191258893646672,
+     "margin_high": 1.3604543761189032,
+     "capacity": {
+      "axial_tension_kN": 123.39042562590181,
+      "axial_tension_kN_low": 111.91258893646672,
+      "axial_tension_kN_high": 136.04543761189032
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 29.4
+     },
+     "predicted_margin": 1.2713321557056385,
+     "margin_low": 1.1531135749533998,
+     "margin_high": 1.401670646533204,
+     "capacity": {
+      "axial_tension_kN": 127.13321557056385,
+      "axial_tension_kN_low": 115.31135749533999,
+      "axial_tension_kN_high": 140.1670646533204
+     }
+    },
+    {
+     "inputs": {
+      "thickness": 30.0
+     },
+     "predicted_margin": 1.310481732302195,
+     "margin_low": 1.188213151118184,
+     "margin_high": 1.4453318994842088,
+     "capacity": {
+      "axial_tension_kN": 131.04817323021948,
+      "axial_tension_kN_low": 118.8213151118184,
+      "axial_tension_kN_high": 144.53318994842087
+     }
+    }
+   ],
+   "boundaries": [
+    {
+     "variable": "thickness",
+     "threshold": 1.0,
+     "value": 25.199150594742452,
+     "value_low": 24.08480815609731,
+     "value_high": 26.653267923032626,
+     "note": ""
+    }
+   ],
+   "assumptions": [
+    "linear elastic, small displacement",
+    "anchor bolt bores fixed (no bolt stiffness, washer contact or grout)",
+    "column tension as equal nodal forces over the footprint on the top face",
+    "peak stress at a fixed bore edge is mesh-sensitive",
+    "thickness is the only design variable; length, width, holes, material and load case are the run's",
+    "each thickness is the block 5 solid stretched along z, checked to be a plate prismatic along z with through bores",
+    "each thickness is meshed with block 6's element-size rule for that thickness (OD-57), so mesh differences between points show as scatter that the surrogate's noise term absorbs",
+    "stress scales linearly with load (linear elastic), so the surrogate predicts stress per kN",
+    "the allowable at each thickness is the material card's yield band for that thickness (EN 10025-2)",
+    "DoE range, point counts, spot checks and sensitivity load range are starting values from the domain pack's doe.json, not plan values (OD-65)",
+    "bore and top-face node sets were recovered from the mesh geometry, because block 6's mesher returns no sets for a stretched solid",
+    "a point whose mesh had inverted elements was re-meshed with smaller elements than block 6's rule (factor in the solve log, OD-65)"
+   ]
+  }
+ ]
+}

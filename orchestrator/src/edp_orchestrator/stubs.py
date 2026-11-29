@@ -46,6 +46,11 @@ def stub_blocks() -> list[StubBlock]:
         StubBlock("b4_generation", {"design_graph"}, {"cad_script"}),
         StubBlock("b5_opencad", {"cad_script"}, {"step"}),
         StubBlock("b6_solvers", {"step"}, {"margins"}),
-        StubBlock("b7_surrogate", {"margins"}, {"envelope"}),
-        StubBlock("b8_report", {"margins", "envelope"}, {"report"}),
+        # Blocks 7 and 8 accept the kinds the real blocks accept. The real block 8 also produces
+        # "docx" and "pdf"; the stub keeps one output per block because the chaos and load tests
+        # count one catalogue entry per stage.
+        StubBlock("b7_surrogate", {"margins", "solver_runs", "step", "design_graph"}, {"envelope"}),
+        StubBlock(
+            "b8_report", {"margins", "solver_runs", "design_graph", "geometry", "envelope"}, {"report"}
+        ),
     ]

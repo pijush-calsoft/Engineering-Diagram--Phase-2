@@ -77,7 +77,16 @@ class Results:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def mesh_step(step_file: Path, size_max: float, size_min: float, timeout: float) -> Mesh:
+def mesh_step(
+    step_file: Path,
+    size_max: float,
+    size_min: float,
+    timeout: float,
+    z_scale: float = 1.0,
+    high_order_optimize: int = 0,
+) -> Mesh:
+    """Mesh a STEP solid; ``z_scale`` stretches it along z first, ``high_order_optimize`` sets Gmsh's
+    ``Mesh.HighOrderOptimize`` (0 = off; gmsh_mesh.py)."""
     py = gmsh_python()
     if py is None:
         raise SolverUnavailableError("Gmsh not found: set EDP_GMSH_PYTHON to a Python with the gmsh wheel")
@@ -85,7 +94,16 @@ def mesh_step(step_file: Path, size_max: float, size_min: float, timeout: float)
         job = Path(tmp) / "job.json"
         out = Path(tmp) / "mesh.json"
         job.write_text(
-            json.dumps({"step": str(step_file), "out": str(out), "size_max": size_max, "size_min": size_min}),
+            json.dumps(
+                {
+                    "step": str(step_file),
+                    "out": str(out),
+                    "size_max": size_max,
+                    "size_min": size_min,
+                    "z_scale": z_scale,
+                    "high_order_optimize": high_order_optimize,
+                }
+            ),
             encoding="utf-8",
         )
         proc = subprocess.run(
@@ -175,6 +193,24 @@ def parse_dat(text: str) -> tuple[dict[int, float], dict[int, float]]:
     return disp, stress
 
 
+def solver_failure(returncode: int, output: str) -> str:
+    """A short CalculiX failure message: exit code, the lines that name an error, then the output tail.
+
+    CalculiX prints a long model summary before it fails, so the last lines alone often hide the cause.
+    """
+    errors = [
+        ln.strip()
+        for ln in output.splitlines()
+        if any(k in ln.lower() for k in ("error", "not enough memory", "allocation", "abort"))
+    ]
+    code = f"{returncode}" if 0 <= returncode < 256 else f"{returncode}, {returncode & 0xFFFFFFFF:#010x}"
+    text = f"CalculiX failed (exit code {code})"
+    if errors:
+        text += ": " + " | ".join(errors[:5])
+    tail = " ".join(output.split())[-300:]
+    return f"{text}; output ends: {tail}" if tail else text
+
+
 def run_ccx(deck: str, mesh: Mesh, timeout: float) -> Results:
     ccx = ccx_path()
     if ccx is None:
@@ -193,7 +229,7 @@ def run_ccx(deck: str, mesh: Mesh, timeout: float) -> Results:
         )
         dat = work / "job.dat"
         if proc.returncode != 0 or not dat.exists():
-            raise RuntimeError(f"CalculiX failed: {(proc.stdout + proc.stderr)[-800:]}")
+            raise RuntimeError(solver_failure(proc.returncode, proc.stdout + proc.stderr))
         disp, stress = parse_dat(dat.read_text(encoding="utf-8", errors="replace"))
         tail = proc.stdout[-400:]
         version = next(

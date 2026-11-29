@@ -10,6 +10,7 @@ from docx import Document
 
 from edp_b6_solvers import calculix
 from edp_catalogue import Catalogue
+from edp_contracts.artifacts.envelope import Envelopes
 from edp_contracts.artifacts.margins import Margins
 from edp_contracts.artifacts.report import Report
 from edp_contracts.registry import discover_blocks
@@ -56,9 +57,15 @@ def test_base_plate_runs_from_drawing_to_signed_report(tmp_path, monkeypatch):
 
     status = orch.start("run-bp", [up.as_artifact()], {"domain_pack": "construction"})
     # A 25 mm plate carries the illustrative load (margin above one), so block 6 records the
-    # illustrative-load flag without stopping; the run stops only for report sign-off.
+    # illustrative-load flag without stopping. Block 7 stops for a person only when its surrogate
+    # misses AC-P5-02 or a solver spot check falls outside its band; then the run stops for sign-off.
     b6 = next(r for r in status.results if r["block"] == "b6_solvers")
     assert "ILLUSTRATIVE_LOAD" in {f["code"] for f in b6["flags"]}
+    b7 = next(r for r in status.results if r["block"] == "b7_surrogate")
+    assert b7["status"] in ("ok", "needs_review") and "ILLUSTRATIVE_LOAD" in {f["code"] for f in b7["flags"]}
+    if status.results[-1]["block"] == "b7_surrogate":
+        assert {f["code"] for f in b7["flags"] if f["severity"] == "review"} <= BLOCK7_REVIEW
+        status = orch.review("run-bp", "approve", "design-lead")
     assert status.state == "awaiting_review" and status.results[-1]["block"] == "b8_report"
     assert [f["code"] for f in status.results[-1]["flags"]] == ["SIGN_OFF_REQUIRED"]
     status = orch.review("run-bp", "approve", "design-lead")
@@ -70,9 +77,31 @@ def test_base_plate_runs_from_drawing_to_signed_report(tmp_path, monkeypatch):
     assert margins[0].load_case_row.handle == "BP-UPLIFT-ILLUSTRATIVE"
     report = Report.model_validate_json(fabric.read(records["report"].uri))
     assert report.claims and not report.unresolved_claim_ids()
+    env = Envelopes.model_validate_json(fabric.read(records["envelope"].uri)).envelopes[0]
+    assert env.load_case_row.handle == "BP-UPLIFT-ILLUSTRATIVE" and env.illustrative_load
+    assert {p.role for p in env.points} >= {"train", "holdout", "spot_check"}
+    assert all(p.solver_run_id.startswith("ccx-") and "#z_scale=" in p.model_version for p in env.points)
+    assert env.variables[0].nominal == 25.0 and env.variables[0].source is not None
+    assert env.surrogate is not None and env.surrogate.holdout_error is not None
+    assert not next(s.text for s in report.sections if s.key == "envelope").startswith("Not computed")
     text = "\n".join(p.text for p in Document(io.BytesIO(fabric.read(records["docx"].uri))).paragraphs)
     assert "EDP-BP-TEST" in text and "DRAFT: not signed off" in text
     assert records["report"].sources[0].file_id == up.file_id  # the report traces back to the drawing
+
+
+# Review flags block 7 may raise on a real solver run (surrogate error above AC-P5-02, a spot check
+# outside the band, a solver run that failed twice); a person approves them like any other stop.
+BLOCK7_REVIEW = {"SURROGATE_ERROR_ABOVE_TARGET", "ENVELOPE_SPOT_CHECK_OUTSIDE_BAND", "DOE_POINT_FAILED"}
+
+
+def past_block7(client, run_id: str, view: dict) -> dict:
+    """Approve block 7's review stop, if it made one, and wait for the run to reach the next stop."""
+    last = view["status"]["results"][-1]
+    if view["status"]["state"] == "awaiting_review" and last["block"] == "b7_surrogate":
+        assert {f["code"] for f in last["flags"] if f["severity"] == "review"} <= BLOCK7_REVIEW
+        client.post(f"/api/runs/{run_id}/review", json={"decision": "approve", "reviewer": "design lead"})
+        view = wait_for(client, run_id)
+    return view
 
 
 def wait_for(client, run_id: str, seconds: float = 900.0) -> dict:
@@ -98,8 +127,9 @@ def test_console_shows_model_and_report_and_reruns_with_a_changed_thickness(tmp_
     c = TestClient(create_app(console))
     upload = {"file": ("bp.dxf", small_base_plate_dxf())}
     first = c.post("/api/runs", params={"domain_pack": "construction"}, files=upload).json()["run_id"]
-    view = wait_for(c, first)
+    view = past_block7(c, first, wait_for(c, first))
     assert view["status"]["state"] == "awaiting_review" and view["domain_pack"] == "construction"
+    assert view["status"]["results"][-1]["block"] == "b8_report"
     model = c.get(f"/api/runs/{first}/model").json()
     assert model["indices"] and model["bbox"][5] - model["bbox"][2] == pytest.approx(25.0, abs=0.01)
     docx = c.get(f"/api/runs/{first}/report.docx")
@@ -114,7 +144,7 @@ def test_console_shows_model_and_report_and_reruns_with_a_changed_thickness(tmp_
     b6 = view["status"]["results"][-1]
     assert b6["block"] == "b6_solvers" and "MARGIN_BELOW_ONE" in {f["code"] for f in b6["flags"]}
     c.post(f"/api/runs/{second}/review", json={"decision": "approve", "reviewer": "design lead"})
-    view = wait_for(c, second)
+    view = past_block7(c, second, wait_for(c, second))
     assert view["status"]["results"][-1]["block"] == "b8_report"
     assert view["status"]["state"] == "awaiting_review"  # report written, fact check passed
     model = c.get(f"/api/runs/{second}/model").json()
