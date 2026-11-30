@@ -47,7 +47,8 @@ def run(golden: Path) -> dict:
         loc = SourceLocator(file_id=hashlib.sha256(data).hexdigest(), version="golden", confidence=1.0)
         geometry, _, _ = dxf.parse(data, loc.file_id, loc.version)
         graph, _, _ = interpret(geometry)
-        rid = ingest(store, graph, geometry.title_block, loc)
+        rid = ingest(store, graph, geometry.title_block, loc).revision_id
+        assert rid is not None, f"{lb.id} was not stored"
         parsed[lb.id] = (graph, rid, revision_id(geometry.title_block, loc)[1])
     by_rid = {parsed[lb.id][1]: lb for lb in labels}
 

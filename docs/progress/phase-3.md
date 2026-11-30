@@ -90,6 +90,12 @@ Dependency diff: only the new workspace package edp-b3-knowledge-graph (no third
 Console checked by screenshot: a resolved revision (family 000) and a conflicting revision (family 004)
 ```
 
+### Confidence gate on what enters the graph (2026-11-26, OD-54)
+
+Owner decision: "only fields above a confidence". Found in the console: a misread scan part number ("EDR-SYN-0000") and unnamed 3D models became parts of their own. Now `ingest` keeps a run out unless its part number was read at or above `EDP_KG_MIN_CONFIDENCE` (0.9), and drops revision, material and parameters below it, except parameters corroboration confirmed at or above it. Corroboration now runs before ingestion, so confirmed values can be stored. Block 3 flags `KG_NOT_STORED` and reports what it left out.
+
+Verification: new test `test_only_fields_at_or_above_the_confidence_threshold_are_stored`; `edp_eval.suites.knowledge_graph` on 72 family drawings unchanged: recall@3 1.0, 12 of 24 flags resolved, 0 resolved wrongly.
+
 ### Still open in Phase 3
 
 - Requirements parsing and LLM structured output (OD-43, key pending).
