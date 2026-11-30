@@ -107,7 +107,9 @@ aiosignal==1.4.0
 aiosqlite==0.22.1
     # via langgraph-checkpoint-sqlite
 annotated-doc==0.0.7
-    # via fastapi
+    # via
+    #   fastapi
+    #   typer
 annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
@@ -130,6 +132,8 @@ attrs==26.1.0
     #   aiohttp
     #   jsonschema
     #   referencing
+blis==1.3.4
+    # via thinc
 boto3==1.44.11
     # via litellm
 botocore==1.44.11
@@ -148,6 +152,11 @@ cadquery-ocp-proxy==7.9.3.1.1
     # via cadquery-ocp
 casadi==3.8.2
     # via cadquery
+catalogue==2.0.10
+    # via
+    #   spacy
+    #   srsly
+    #   thinc
 certifi==2026.11.20
     # via
     #   databricks-sdk
@@ -165,7 +174,11 @@ click==8.5.1
     #   huggingface-hub
     #   litellm
     #   mlflow-skinny
+    #   spacy
     #   uvicorn
+    #   weasel
+cloudpathlib==0.26.0
+    # via weasel
 cloudpickle==3.1.3
     # via
     #   joblib
@@ -174,6 +187,13 @@ colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   pytest
     #   tqdm
+    #   typer
+    #   wasabi
+confection==1.3.4
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
 contourpy==1.3.3 ; python_full_version < '3.12' and sys_platform == 'never'
     # via matplotlib
 contourpy==1.4.0 ; python_full_version >= '3.12' and sys_platform == 'never'
@@ -181,15 +201,23 @@ contourpy==1.4.0 ; python_full_version >= '3.12' and sys_platform == 'never'
 cryptography==50.0.2
     # via
     #   google-auth
+    #   presidio-anonymizer
     #   pyjwt
 cycler==0.12.1 ; sys_platform == 'never'
     # via matplotlib
+cymem==2.0.16
+    # via
+    #   preshed
+    #   spacy
+    #   thinc
 databricks-sdk==0.171.0
     # via mlflow-skinny
 dill==0.4.1
     # via multiprocess
 distro==1.9.0
     # via langsmith
+en-core-web-lg @ https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl
+    # via edp-gateway
 ezdxf==1.4.5
     # via
     #   cadquery
@@ -205,6 +233,7 @@ filelock==4.3.1
     # via
     #   huggingface-hub
     #   litellm
+    #   tldextract
 flexcache==0.3
     # via pint
 flexparser==0.4
@@ -246,6 +275,7 @@ httpx==0.28.1
     #   langchain-core
     #   langgraph-sdk
     #   litellm
+    #   weasel
 httpx2==2.16.2
     # via
     #   huggingface-hub
@@ -267,6 +297,7 @@ idna==3.20
     #   httpx
     #   httpx2
     #   requests
+    #   tldextract
     #   yarl
 importlib-metadata==8.9.0
     # via
@@ -275,7 +306,9 @@ importlib-metadata==8.9.0
 iniconfig==2.3.1
     # via pytest
 jinja2==3.1.6
-    # via litellm
+    # via
+    #   litellm
+    #   spacy
 jiter==0.19.0
     # via openai
 jmespath==1.1.0
@@ -330,6 +363,8 @@ llvmlite==0.50.0
     # via numba
 lxml==6.1.3
     # via python-docx
+markdown-it-py==4.3.0
+    # via rich
 markupsafe==3.0.4
     # via jinja2
 matplotlib==3.11.2 ; sys_platform == 'never'
@@ -342,6 +377,8 @@ mcp-types==2.3.0
     # via
     #   edp-mcp
     #   mcp
+mdurl==0.1.2
+    # via markdown-it-py
 mlflow-skinny==3.18.0
     # via edp-b7-surrogate
 more-itertools==11.2.1
@@ -356,6 +393,11 @@ multimethod==1.12
     # via cadquery
 multiprocess==0.70.19
     # via salib
+murmurhash==1.0.16
+    # via
+    #   preshed
+    #   spacy
+    #   thinc
 mypy==2.4.1
 mypy-extensions==1.2.0
     # via
@@ -369,6 +411,7 @@ numba==0.68.1
     # via cadquery
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
+    #   blis
     #   casadi
     #   contourpy
     #   edp-b7-surrogate
@@ -381,9 +424,12 @@ numpy==2.4.6 ; python_full_version < '3.12'
     #   salib
     #   scikit-learn
     #   scipy
+    #   spacy
+    #   thinc
     #   trimesh
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
+    #   blis
     #   casadi
     #   contourpy
     #   edp-b7-surrogate
@@ -396,6 +442,8 @@ numpy==2.5.5 ; python_full_version >= '3.12'
     #   salib
     #   scikit-learn
     #   scipy
+    #   spacy
+    #   thinc
     #   trimesh
 openai==3.59.0
     # via litellm
@@ -431,10 +479,15 @@ packaging==26.4
     #   matplotlib
     #   mlflow-skinny
     #   pytest
+    #   spacy
+    #   thinc
+    #   weasel
 pandas==3.1.1
     # via salib
 pathspec==1.1.1
     # via mypy
+phonenumbers==9.0.44
+    # via presidio-analyzer
 pillow==13.0.0 ; sys_platform == 'never'
     # via matplotlib
 pint==0.25.3 ; python_full_version < '3.12'
@@ -445,6 +498,14 @@ platformdirs==4.14.8
     # via pint
 pluggy==1.7.0
     # via pytest
+preshed==3.0.15
+    # via
+    #   spacy
+    #   thinc
+presidio-analyzer==2.2.362
+    # via edp-gateway
+presidio-anonymizer==2.2.366
+    # via edp-gateway
 propcache==0.5.4
     # via
     #   aiohttp
@@ -483,13 +544,20 @@ pydantic==2.14.4
     #   mcp-types
     #   mlflow-skinny
     #   openai
+    #   presidio-analyzer
     #   pydantic-settings
+    #   spacy
+    #   thinc
+    #   typer
+    #   weasel
 pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.3
     # via litellm
 pygments==2.21.0
-    # via pytest
+    # via
+    #   pytest
+    #   rich
 pyjwt==2.15.1
     # via mcp
 pyparsing==3.3.3
@@ -527,22 +595,33 @@ pyyaml==6.0.4
     #   langchain-core
     #   litellm
     #   mlflow-skinny
+    #   presidio-analyzer
     #   trame
 referencing==0.37.0
     # via
     #   jsonschema
     #   jsonschema-specifications
 regex==2026.11.24
-    # via tiktoken
+    # via
+    #   presidio-analyzer
+    #   tiktoken
 requests==2.34.2
     # via
     #   databricks-sdk
     #   langsmith
     #   mlflow-skinny
+    #   requests-file
     #   requests-toolbelt
+    #   smart-open
+    #   spacy
     #   tiktoken
+    #   tldextract
+requests-file==3.0.1
+    # via tldextract
 requests-toolbelt==1.0.0
     # via langsmith
+rich==15.0.0
+    # via typer
 rpds-py==2026.9.1
     # via
     #   jsonschema
@@ -568,8 +647,16 @@ scipy==1.18.1 ; python_full_version >= '3.12'
     #   edp-b7-surrogate
     #   salib
     #   scikit-learn
+setuptools==84.2.1
+    # via
+    #   spacy
+    #   thinc
+shellingham==1.5.4
+    # via typer
 six==1.17.0
     # via python-dateutil
+smart-open==10.0.1
+    # via weasel
 smmap==5.0.3
     # via gitdb
 sniffio==1.3.1
@@ -578,10 +665,21 @@ sniffio==1.3.1
     #   openai
 sortedcontainers==2.4.0
     # via hypothesis
+spacy==3.8.18
+    # via presidio-analyzer
+spacy-legacy==3.0.12
+    # via spacy
+spacy-loggers==1.0.5
+    # via spacy
 sqlite-vec==0.1.9
     # via langgraph-checkpoint-sqlite
 sqlparse==0.6.1
     # via mlflow-skinny
+srsly==2.5.6
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
 sse-starlette==3.7.1
     # via mcp
 starlette==1.10.0
@@ -592,14 +690,20 @@ starlette==1.10.0
     #   sse-starlette
 tenacity==9.2.1
     # via langchain-core
+thinc==8.3.14
+    # via spacy
 threadpoolctl==3.8.0
     # via scikit-learn
 tiktoken==0.14.0
     # via litellm
+tldextract==5.4.0
+    # via presidio-analyzer
 tokenizers==0.23.3
     # via litellm
 tqdm==4.70.1
-    # via huggingface-hub
+    # via
+    #   huggingface-hub
+    #   spacy
 trame==4.0.0
     # via cadquery
 trame-client==4.1.4
@@ -627,6 +731,10 @@ truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
     #   httpx2
+typer==0.29.3
+    # via
+    #   spacy
+    #   weasel
 typing-extensions==4.16.0
     # via
     #   aiohttp
@@ -684,10 +792,19 @@ uvicorn==0.54.0
     #   mlflow-skinny
 vtk==9.6.2
     # via cadquery-ocp
+wasabi==1.1.3
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
+weasel==1.0.1
+    # via spacy
 websockets==17.4
     # via
     #   langgraph-sdk
     #   langsmith
+wrapt==2.5.2
+    # via smart-open
 wslink==2.6.0
     # via
     #   trame

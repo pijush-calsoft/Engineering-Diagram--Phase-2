@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Plan reference | plan §6 Phase 5 (6 weeks, R1); deck slides 48, 50, 53 |
-| Status | In progress. CalculiX connector with Gmsh meshing and a mesh quality check, domain-pack material cards and load cases, margins and the Run Store record built; mesh convergence study run (OD-57); block 7 surrogate, DoE and failure envelope built for one design variable (thickness) on prismatic plates; the other connectors not started |
-| Last updated | 2026-11-27 |
+| Status | In progress. CalculiX connector with Gmsh meshing and a mesh quality check, domain-pack material cards and load cases, margins and the Run Store record built; mesh convergence study run (OD-57); block 7 surrogate, DoE and failure envelope built for one design variable (thickness) on prismatic plates; Code_Aster (OD-74) and FEniCSx (OD-75) connectors built 2026-11-30 and chosen per run with `params["solver"]`; the pack's FMEA sheet read by block 6 (OD-76); Ansys result import not started |
+| Last updated | 2026-11-30 |
 
 ## 1. What was built
 
@@ -21,7 +21,7 @@
 
 | ID | Status |
 |---|---|
-| AC-P5-01 benchmark within 3 % of reference | **One case met**: a cantilever tip deflection against Timoshenko beam theory (`test_cantilever_benchmark_within_three_percent`). A NAFEMS-style set and hand-calculated plate cases are still needed (TBD-AC-5) |
+| AC-P5-01 benchmark within 3 % of reference | **One case met, for each of the three connectors**: a cantilever tip deflection against Timoshenko beam theory (`test_cantilever_benchmark_within_three_percent`; since 2026-11-30 also `test_code_aster_cantilever_benchmark_within_three_percent` and `test_fenicsx_cantilever_benchmark_within_three_percent`, all −0.46 %, §9). A NAFEMS-style set and hand-calculated plate cases are still needed (TBD-AC-5) |
 | AC-P5-04 every margin links to solver run, load-case row and model version | **Met**: required fields, filled from the run id, the pack file hash with case id, and the STEP URI with its hash |
 | AC-P5-02 surrogate hold-out error ≤ 5 % | **Built; met on plate 003, not on 006.** Current code (after the block 6 mesh check, `per_thickness`): 3.7 % at 15 mm and 4.1 % at 30 mm on 003, 8.5 % on 006 (`SURROGATE_ERROR_ABOVE_TARGET`, review). First build: 6.3 % at 15 mm (above), 1.0 % at 30 mm. Error definition: maximum relative error of the peak stress on the hold-out points (TBD-AC-5). See §6 |
 | AC-P5-03 calibrated 90 % intervals | **Built, calibration not shown.** Coverage observed on 6 points per run (6 of 6 on 003 at both thicknesses, first build); a handful of points cannot show calibration and no calibration test is defined (TBD-AC-5) |
@@ -47,7 +47,7 @@ See [phase-4.md](phase-4.md) §5.
 
 ## 5. Still open
 
-The mesh convergence reporting rule (OD-57; study in §7), more load-case kinds (compression on grout, shear, moment), bolt and grout modelling, code checks (anchor tension, bolt bearing, EN 1993-1-8), Code_Aster, FEniCSx and Ansys import. Block 7: more design variables, non-prismatic parts, other load-case kinds, PINN/ROM (OD-16), the mesh method for DoE points (OD-65), a calibration test for the intervals (TBD-AC-5), a hold-out error within target on 006.
+The mesh convergence reporting rule (OD-57; study in §7), more load-case kinds (compression on grout, shear, moment), bolt and grout modelling, code checks (anchor tension, bolt bearing, EN 1993-1-8), Ansys import (needs a licence, OD-3); for Code_Aster and FEniCSx (§9) the cases each is for, the open licence question (OD-75) and NAFEMS-style benchmarks; the FMEA owner, scale and report listing (OD-76). Block 7: more design variables, non-prismatic parts, other load-case kinds, PINN/ROM (OD-16), the mesh method for DoE points (OD-65), a calibration test for the intervals (TBD-AC-5), a hold-out error within target on 006.
 
 ## 6. Block 7: Surrogate and failure envelope (2026-11-27)
 
@@ -123,3 +123,44 @@ Finding: block 6's own mesh of 006 had 3 inverted curved elements (min scaled Ja
 - Demo margins unchanged: 003 0.36 at 15 mm and 1.34 at 30 mm; 006 7.81.
 
 Verification (builder's run): `blocks/b6_solvers/tests` 30 passed, `blocks/b7_surrogate/tests` 28 passed, `orchestrator/tests/test_construction_slice.py` 2 passed; ruff and mypy clean. `MeshInfo` has no fields for the re-mesh factor or attempts; they are in `metrics` and the assumptions only (an additive contract field was proposed, not made).
+
+## 9. Code_Aster and FEniCSx connectors, solver selection, FMEA input (2026-11-30)
+
+OD-3 ("all solver"), plan Phase 5 task 3 and plan §4.2 block 6 name Code_Aster and FEniCSx beside CalculiX. Details, tables and call style: [blocks/b6_solvers/README.md](../../blocks/b6_solvers/README.md); setup: [setup guide §3a](../setup/local-environment.md).
+
+**Solver selection.** Block 6 picks the connector from `SOLVERS` in `block.py` by `params["solver"]`: `calculix` (default), `code_aster`, `fenicsx`. An unknown name fails the run with the block flag `UNKNOWN_SOLVER` before meshing; a selected solver that is not installed fails it with `SOLVER_UNAVAILABLE`. The name and the solver's reported version go to `SolverRun.solver` and `solver_version`, the name to `metrics["solver"]`. Block 7 and the convergence study still call CalculiX directly.
+
+**Code_Aster (OD-74).** `edp_b6_solvers/code_aster.py`. conda-forge `code-aster` 18.1.17 `nompi` (win-64 has only 18.1, which Code_Aster's banner calls its development branch), in `~/.edp-tools/conda-aster` with a junction `tools/conda-aster` (path-length limit). GPL-3.0-only AND CECILL-C AND Apache-2.0 AND LGPL-3.0-only, so it runs out of process through `run_aster.bat` and an `.export` file (plan §9). ASTER text mesh, `TETRA10` (corners 2 and 3 swapped against C3D10), `3D` linear elastic, `MECA_STATIQUE` with MUMPS, von Mises `SIEQ_ELGA` at 5 integration points (CalculiX 4); `time_limit` = timeout + 60 s, memory 4096 MB, 1 CPU (starting values).
+
+**FEniCSx (OD-75).** `edp_b6_solvers/fenicsx.py` and `fenicsx_solve.py`. conda-forge `fenics-dolfinx` 0.11.0 on Python 3.12, environment `~/.edp-mamba/envs/fenicsx` with a junction `tools/conda-fenicsx`; DOLFINx, FFCx and UFL are LGPL-3.0-or-later, so the solve runs in its own process. The win-64 build has no PETSc: SciPy SuperLU, Jacobi-CG to 1e-10 on `MemoryError`; forms JIT-compiled with MinGW-w64 GCC 16.2 (`-std=c17`, `-D__STDC_NO_COMPLEX__`) and recompiled every run; Intel MPI as one process with `FI_PROVIDER=tcp`. Vector P2 on the C3D10 mesh, quadrature degree 2 (4 points, as CalculiX), von Mises at those points, loads as nodal forces. The environment brings the Intel MPI runtime `impi_rt` under the Intel Simplified Software License (proprietary) and GCC under GPL-3.0 with the runtime exception: a licence-policy decision is needed (OD-75).
+
+### Results (shared 14-core laptop, illustrative load on plate 003, OD-56)
+
+| Case | CalculiX | Code_Aster | FEniCSx |
+|---|---|---|---|
+| Cantilever 200 × 20 × 20 mm, 1 kN, tip deflection (Timoshenko 0.95981 mm) | 0.955375 mm (−0.46 %) | 0.955375 mm (−0.46 %; 2e-6 % from CalculiX) | 0.955375 mm (−0.46 %) |
+| Cantilever peak von Mises | 157.06 MPa | 151.93 MPa (−3.3 %) | 157.06 MPa |
+| Plate 003 peak displacement | 2.60543 mm | 2.60545 mm (+0.0009 %) | 2.6054 mm |
+| Plate 003 peak von Mises, margin | 986.25 MPa, 0.36 | 941.00 MPa (−4.6 %), 0.38 | 986.25 MPa, 0.360 (within 1e-5 %) |
+| Cantilever solve time | 3.7 s (Code_Aster run) / 2.6 s (FEniCSx run) | 20.0 s (about 15 s start-up) | 10.5 s |
+| Plate 003 solve time | 27 to 30 s (Code_Aster run) / 23.1 s (FEniCSx run) | 30 s | 48.9 s (SuperLU 37.3 s) |
+
+The CalculiX times were measured beside each connector at different moments on a shared machine, so they differ. Whole block 6 run on plate 003: 31.5 to 33 s with CalculiX, 34.3 s with Code_Aster.
+
+Reading: displacements agree to round-off because all three solve the same mesh, elements, supports and loads. FEniCSx uses CalculiX's 4-point rule and reproduces its stresses: the same discrete problem, so this verifies the connector, not the model. Code_Aster samples von Mises at 5 points per element; on plate 003 the peak element touches a fixed bore, where the stress is singular, so the −4.6 % is a sampling difference at the singularity and supports the OD-57 reading that the fixed-bore peak depends on how the stress is read as well as on the mesh. AC-P5-01 is met for each connector on the one cantilever case; a NAFEMS-style set is still missing (TBD-AC-5).
+
+### FMEA sheets as a block 6 input (OD-76)
+
+Plan §2.1 lists FMEA sheets among the inputs (I4); acceptance-criteria.md §6 has block 6 take "FMEA sheets parsed for failure modes". Built `edp_b6_solvers/fmea.py` and `domain_packs/construction/fmea.csv`, wired into block 6:
+
+- CSV only (openpyxl is not a dependency; an XLSX file is refused with a message). Columns item, failure_mode, effect, cause, severity, occurrence, detection, rpn, recommended_action, load_case_id, quantity, plus id and illustrative. Ratings are positive integers when given; RPN must equal S × O × D or is computed. Each row is located by the file's SHA-256 and its row number.
+- A mode is checked when block 6 produced a margin for its load case and quantity. Otherwise: info flag `FMEA_MODE_NOT_CHECKED` on the row; a load case not in the pack: review flag `FMEA_LOAD_CASE_UNKNOWN`; an illustrative sheet: info `ILLUSTRATIVE_FMEA`; an invalid sheet fails the block (`FMEA_INVALID`). Per-mode results in `metrics["fmea"]`. A pack without a sheet runs as before.
+- Construction sheet: BP-FM-01, plate yields under uplift (stress; checked by the margin); BP-FM-02, excessive deflection (displacement; not checked, the pack has no displacement limit). Both illustrative, S/O/D/RPN empty.
+
+Open (OD-76): owner and signer of the sheet, rating scale, XLSX, one mode mapped to several checks, whether block 8 lists FMEA coverage in the report (a report contract decision).
+
+### Verification
+
+Builders reported 12 Code_Aster tests, 6 FEniCSx tests and 11 FMEA tests. Coordinator, 2026-11-30: `uv run --frozen pytest -q blocks/b6_solvers/tests/test_b6_fmea.py blocks/b6_solvers/tests/test_b6_code_aster.py blocks/b6_solvers/tests/test_b6_fenicsx.py orchestrator/tests/test_platform_signoff.py platform/gateway/tests -rs`: exit 0, 69 progress dots and no skips reported (so the Code_Aster and FEniCSx benchmarks ran against the installed solvers); a later `--collect-only` lists 70 tests (13 in `test_b6_code_aster.py`), so a test was added while the code review was in progress. The block 6 suite as a whole, `test_construction_slice.py` and `scripts/ci/run_ci.sh` were not run by the coordinator.
+
+Not done: Code_Aster and FEniCSx beyond linear statics, parallel runs, Code_Aster's stable branch and MED output; block 7 and the convergence study on the selected solver; the cases each extra solver is for.

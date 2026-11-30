@@ -53,6 +53,27 @@ Drilled 2026-11-27 on the real pipeline: the server was killed while block 6 ran
 - **Review queue** (masthead button, with the number of runs waiting; `GET /api/review-queue`): every run waiting for a reviewer, with the flags of the block that stopped, and every run that stopped mid-block, with **Resume**. A click opens the run. Approve or reject in the run's Design check (block 6, block 7 and the block 8 sign-off). A decision applies only to the stop the reviewer saw; a second approval sent for the same stop is refused, so it cannot sign off the next one.
 - **Audit trail** (tab beside "Ask about it"; `GET /api/runs/{id}/lineage`): the run's element-level lineage, one row per output item with block, version, source level, reviewer and model used. Filter it, click a row to highlight its source on the drawing, and download `lineage.jsonl` or `openlineage.json` (`GET /api/runs/{id}/lineage.jsonl`, `/openlineage.json`) to keep with the report. The OpenLineage events are written for export only; nothing is sent to a lineage server in the POC.
 
+## Signed report copies
+
+Deck slide 77 ("Signed copies are locked"); OD-61, OD-77. Code: `orchestrator/src/edp_orchestrator/signoff.py`, `blocks/b8_report/src/edp_b8_report/signed.py`.
+
+- **Sign off.** In the run's Design check, type the reviewer (a role, such as `design-lead`; no personal names) and click **Sign off** at the block 8 stop. Approving writes the signed DOCX and PDF once: the same report as the draft, with the draft line replaced by "Signed off by *reviewer* on *date (UTC)*. Locked copy: its SHA-256 hashes are recorded in the run's sign-off manifest." This wording is a **placeholder pending OD-40**. The draft DOCX and PDF stay as they were (`/report.docx`, `/report.pdf`).
+- **What is kept.** A manifest (`b8_report.signed.manifest.json` in the run's Fabric dataset) with the SHA-256 of the report JSON, the signed DOCX and PDF, the draft DOCX and PDF the reviewer saw, every input block 8 read (stub or skipped inputs are listed without a hash) and the domain-pack file hashes, plus the reviewer text, the time (UTC) and the run id. The three files are registered in the Data Catalogue under block 8 (kinds `signed_docx`, `signed_pdf`, `signed_manifest`) and appear in the audit trail with the approval. The manifest's own SHA-256 is also kept in the run's checkpoint, in the review entry.
+- **Locked.** A run is signed once. A second approval answers 409; a new run is never started under a run id that has a signed copy (the check also reads the Fabric, so a lost Catalogue does not unlock it). To change anything, use **Try another thickness** or run the drawing again: that is a new run with its own report.
+- **Reject** writes nothing signed. If the sign-off cannot be written (an empty reviewer answers 422; a run made before this change kept no document metadata and must be run again), no decision is recorded and the run stays at the sign-off stop; the server log says why.
+- **Endpoints** (all 404 before sign-off):
+
+  | Endpoint | Returns |
+  |---|---|
+  | `GET /api/runs/{id}/signed` | the manifest, its Fabric URI and its SHA-256 |
+  | `GET /api/runs/{id}/signed/verify` | every hash recomputed from the stored bytes: `intact`, one check per file, and `problems` naming each changed or missing file |
+  | `GET /api/runs/{id}/signed.pdf`, `/signed.docx` | the signed copy, served only while it matches its manifest (409 when it was changed) |
+
+- **Console.** Once signed, the Report section shows "Signed copy (locked)", the manifest hash (first 16 hex digits; the full hash on hover), whether all hashes still match, and the signed PDF and DOCX downloads. A changed copy shows what changed and offers no download.
+- **If verify reports a change.** Do not re-sign. Restore the data folder from the last backup (see below) into a new folder, check `signed/verify` there, and keep the changed folder for investigation.
+
+Not decided (OD-77): whether signed copies must be PDF/A, who may sign (today anyone who can reach the local console), and moving signed copies to the Fabric's `final` zone with branch protection once lakeFS replaces the local adapter.
+
 ## Back up and restore
 
 Back up when no run is in progress (the runs list shows none running), or stop the server first. Each database is copied consistently with the SQLite backup API, including changes still in its `-wal` file, but the folder as a whole is not one snapshot while runs are writing.

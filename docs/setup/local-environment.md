@@ -91,6 +91,31 @@ cmd //c "mklink /J tools\gmsh-venv %USERPROFILE%\.edp-tools\gmsh-venv"
 
 Without them, block 6 fails with `SOLVER_UNAVAILABLE`, and the solver tests and the construction end-to-end test are skipped.
 
+### Code_Aster for block 6 (OD-74)
+
+Block 6's Code_Aster connector (`edp_b6_solvers.code_aster`, `params["solver"] = "code_aster"`) runs Code_Aster through the build's own entry point (`run_aster.bat` and an `.export` file) in its own process, never inside the workspace (plan §9): conda-forge `code-aster` is licensed GPL-3.0-only AND CECILL-C AND Apache-2.0 AND LGPL-3.0-only. It finds it in `tools/conda-aster` or through `EDP_CODE_ASTER` (the environment folder, the one that holds `Library\bin\run_aster.bat`). Tested: conda-forge `code-aster` 18.1.17, build `py315_nompi_ha8d0655_0` (sequential, MUMPS 5.8.2, Python 3.15.2). Its banner calls 18.1 code_aster's development branch; conda-forge win-64 has only 18.1 builds.
+
+```bash
+# short environment path: under the repository folder, mfront's documentation files exceed the 260-character limit
+MAMBA_ROOT_PREFIX=$HOME/.edp-mamba tools/micromamba/Library/bin/micromamba.exe create -y -p "$USERPROFILE\.edp-tools\conda-aster" --override-channels -c conda-forge "code-aster=18.1.17=*nompi*"
+cmd //c "mklink /J tools\conda-aster %USERPROFILE%\.edp-tools\conda-aster"
+```
+
+About 1 minute to install once the packages are cached (2 minutes to download them). Each run starts Code_Aster afresh, about 15 s before the solve begins. Without the environment, the Code_Aster benchmark test is skipped and a block 6 run that selects `code_aster` fails with `SOLVER_UNAVAILABLE`.
+
+### FEniCSx for block 6 (OD-75)
+
+Block 6's FEniCSx connector (`edp_b6_solvers.fenicsx`, `params["solver"] = "fenicsx"`) runs DOLFINx (LGPL-3.0-or-later) in its own process from its own environment, never inside the workspace (plan §9). It finds it in `tools/conda-fenicsx` or through `EDP_FENICSX_PYTHON` (that environment's `python.exe`). Tested: conda-forge `fenics-dolfinx` 0.11.0 on Python 3.12, with SciPy 1.18 (the win-64 build has no PETSc) and MinGW-w64 GCC 16.2 (`gcc_win-64`), which compiles DOLFINx's forms at run time when Visual C++ is not installed.
+
+```bash
+# a short package-cache path: the GCC headers exceed the 260-character limit under a long cache folder
+MAMBA_ROOT_PREFIX=$HOME/.edp-mamba CONDA_PKGS_DIRS="$USERPROFILE\\.mx" tools/micromamba/Library/bin/micromamba.exe create -y \
+    -p $HOME/.edp-mamba/envs/fenicsx --override-channels -c conda-forge "fenics-dolfinx=0.11.0" "python=3.12" gcc_win-64 scipy
+cmd //c "mklink /J tools\conda-fenicsx %USERPROFILE%\.edp-mamba\envs\fenicsx"
+```
+
+About 3.5 minutes to install. The environment holds Intel MPI's runtime (`impi_rt`, Intel Simplified Software License): run as one process without `mpiexec`, its default fabric probe fails, so the connector sets `FI_PROVIDER=tcp` and `I_MPI_ROOT` for the solver process. The environment also holds GCC (`gcc_impl`, GPL-3.0 with the GCC runtime library exception). Neither licence is named in plan §9, and the environment is outside the workspace, so the licence gate does not see them: a licence decision is open (OD-75). Without the environment, the FEniCSx tests are skipped and a block 6 run that selects `fenicsx` fails with `SOLVER_UNAVAILABLE`.
+
 ## 3b. Node.js for the console
 
 The console (`console/`) needs Node.js to build and for the CI's npm licence gate and type check. Without it the CI skips both. A portable zip needs no administrator rights; check it against the release's `SHASUMS256.txt`:

@@ -10,8 +10,8 @@ the gateway, treat drawing text as data, no tool calls driven by extracted text"
   does not block the call (the model is already told to treat it as data).
 - The gateway offers no tool calls, so extracted text cannot trigger any.
 
-Plan Phase 1 names NeMo Guardrails; it is not used in the POC (OD-51). The patterns below are a
-starting heuristic, not a plan value.
+Plan Phase 1 names NeMo Guardrails; it is not used in the POC (OD-51; deferred in ADR-0013,
+OD-78). The patterns below are a starting heuristic, not a plan value.
 """
 
 import re

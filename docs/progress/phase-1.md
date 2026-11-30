@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Plan reference | plan §6 Phase 1 (4 weeks, R1) |
-| Status | In progress. Walking skeleton, console shell, Model Gateway (in-process, ADR-0009), chat panel and MCP wrappers (stdio only, ADR-0012) built; the nightly benchmark not started |
-| Last updated | 2026-11-27 |
+| Status | In progress. Walking skeleton, console shell, Model Gateway (in-process, ADR-0009), chat panel and MCP wrappers (stdio only, ADR-0012) built; Presidio redaction for client data and the nightly benchmark command built 2026-11-30 (ADR-0013, Proposed; benchmark not yet run against a model); NeMo Guardrails and Langfuse deferred |
+| Last updated | 2026-11-30 |
 
 ## 1. Approach
 
@@ -58,7 +58,7 @@ report traces back to: <file hash>@<commit>
 
 ## 6. Next in Phase 1
 
-1. **Model Gateway: built 2026-11-25** (§7). Still open: nightly benchmark job (DeepEval), Presidio and NeMo Guardrails (OD-51), image masking for client drawings (OD-51).
+1. **Model Gateway: built 2026-11-25** (§7); **Presidio and the nightly benchmark command built 2026-11-30** (§11, ADR-0013, OD-78). Still open: a live benchmark run and its schedule, NeMo Guardrails and Langfuse (deferred, OD-78), DeepEval (OD-66), image masking for client drawings (OD-51).
 2. **Console shell: built 2026-11-25** ([console/README.md](../../console/README.md)). Pipeline map with live block status over SSE, drawing sheet with source tracing, inspector, review actions, run events; local console API `edp_orchestrator.server`. **Chat panel built 2026-11-25** (§8).
 3. **MCP wrappers** per block (plan §2.2, §3): **built 2026-11-27**, stdio only (§10, [ADR-0012](../adr/0012-mcp-wrappers.md), OD-69).
 4. When containers are available (OD-21): swap the adapters for NATS, SeaweedFS + lakeFS, PostgreSQL, Marquez, Langfuse, step-ca.
@@ -139,3 +139,22 @@ Built `mcp/` (`edp-mcp`, import `edp_mcp`) on the MCP Python SDK 2.3.0 (MIT), lo
 Verification (builder's run): `uv run --frozen pytest mcp/tests -q`: 11 passed (in-process `mcp.Client` with a fake block: tool list, call with BlockRequest and BlockResult validation, locators carried, run events on a bus, list_blocks, bad request, wrong kind, block exception, unknown tool, reserved name; default discovery lists all 8 blocks; stdio subprocess `python -m edp_mcp` runs the real block 1 on `syn-iso-plate-000.dxf` ingested into the same Fabric and the geometry keeps the file's locator). `ruff check`, `ruff format --check`, `mypy mcp/src` clean. Licence gate PASSED.
 
 Still pending: MCP calls publish no `run.block.*` events to the console and write no catalogue run records (the stdio entry has no bus); direct calls bypass the orchestrator's review stops; no authentication or per-call identity (OD-69). `mcp/pyproject.toml` does not declare `anyio`, `mcp-types` (both come through `mcp`) or `edp-fabric` for its tests (comes from the workspace root); ruff sorts the SDK's `mcp` import as first-party because of the top-level `mcp/` folder (a `known-third-party` setting would fix the grouping). Neither affects the build today.
+
+## 11. Gateway guardrails and nightly benchmark (2026-11-30)
+
+Plan Phase 1 Model Gateway: "prompt and response guardrails, nightly benchmark job"; plan §4.1 names Presidio, NeMo Guardrails, Langfuse and DeepEval. Recorded in [ADR-0013](../adr/0013-gateway-redaction-and-benchmark.md) (Proposed) and OD-78; [gateway README](../../platform/gateway/README.md).
+
+| Item | Detail |
+|---|---|
+| Presidio | `edp_gateway/pii.py`: runs after the OD-51 rules, only for `data_class="client"`, on instructions, untrusted inputs, the user request, embedding texts and the logged error message of a failed call. Fails closed: if Presidio cannot load, client calls are refused (`PiiRedactionUnavailable`); synthetic and internal calls go on. Never downloads a model at run time |
+| Model | spaCy `en_core_web_lg` 3.8.0, a 400 MB wheel from the explosion/spacy-models GitHub release, pinned in `uv.lock`; package licence MIT; its training data lists OntoNotes 5 as "commercial (licensed by Explosion)" (owner and legal to confirm, OD-78). `sm` took `mm`, `kN` and the placeholder `{c7` as persons; `md` had 135 hits on the golden drawings; `lg` had 0 hits on 104 golden drawings |
+| Entities | `PERSON`, `EMAIL_ADDRESS`, `PHONE_NUMBER`, `IP_ADDRESS`, `CREDIT_CARD`, `IBAN_CODE`, `US_SSN`. Left out: `ORGANIZATION`, `LOCATION`, `DATE_TIME`, `US_DRIVER_LICENSE` (they hit EDP, MM, 2768, A36). Starting choice (OD-78) |
+| Usage log | Counts by kind as `presidio:<ENTITY>`, never values; new column `pii_ms` |
+| Latency (fake backend) | First client call in a process 5.4 s (model load); then a median 9.5 ms per call (p95 13.3 ms) on golden drawings and 12.6 ms (p95 33.0 ms) on block 8 report text |
+| Benchmark | `edp_gateway/benchmark.py`, `python -m edp_gateway benchmark [--out DIR]`: 5 synthetic tasks (extract plate fields, rewrite keeping numbers, judge a faithful rewrite, judge one with a changed number, vision count of squares) through `Gateway.complete`; deterministic checks only; exit 0 all passed, 1 a task failed, 2 nothing ran. With no key here it skips, writes a `skipped` result and exits 2. Task Scheduler line in the gateway README (02:00, a starting value); the task is not installed. DeepEval not added (OD-66) |
+| Deferred | NeMo Guardrails (no conda package, a heavy stack, its LLM rails need the key); Langfuse (needs its own server, OD-21). mTLS does not apply while the gateway is in-process (ADR-0009) |
+| Licences | spaCy, Presidio and their dependencies pass the licence gate without new exceptions; `shellingham` (via typer, through spaCy) is the first installed distribution under ISC, allowed by the policy but not named in plan §9 (OD-31; comment in `scripts/ci/license_policy.toml`) |
+
+Known limits: `Saltelli` and `Sobol` (cited method names) are redacted in client report text; a 10-digit part number may read as a phone number; replies are not screened (nor logged); internal data is not screened by Presidio.
+
+Verification: the builder reported 32 gateway tests (fake backend, no network). Coordinator, 2026-11-30: `uv run --frozen pytest -q platform/gateway/tests` together with the block 6 and sign-off tests ([phase-5.md](phase-5.md) §9): exit 0, no skips; `--collect-only` lists 32 gateway tests (15 in `test_gateway.py`, 8 in `test_gateway_benchmark.py`, 9 in `test_gateway_pii.py`). The benchmark has not run against a model.

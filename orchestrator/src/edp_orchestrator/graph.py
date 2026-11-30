@@ -20,6 +20,10 @@
   Tests: ``tests/test_platform_review_reruns.py``.
 - Each block result records the block version, the URIs it read and its start
   and end times (UTC), for the lineage export (``edp_orchestrator.audit``).
+- Sign-off (deck slide 77, OD-77): with a ``signer``, approving a stop flagged
+  ``SIGN_OFF_REQUIRED`` first writes the locked signed copy (``edp_orchestrator.signoff``) and
+  keeps its manifest URI and hash in the review entry; if that fails, no decision is recorded.
+  A run id with a signed copy is never started again.
 """
 
 import operator
@@ -38,6 +42,7 @@ from edp_catalogue import Catalogue
 from edp_contracts import Artifact, Block, BlockRequest
 from edp_contracts.events import RUN_PLANNED
 from edp_kit import EventBus, run_block
+from edp_orchestrator.signoff import SignOff
 
 INPUT = "input"
 REVIEW = "review"
@@ -50,7 +55,8 @@ class RunState(TypedDict, total=False):
     results: Annotated[list[dict[str, Any]], operator.add]
     pending_next: str | None
     decision: dict[str, str] | None  # the decision for the current review stop; reset by the next block
-    reviews: Annotated[list[dict[str, Any]], operator.add]  # {"block", "decision", "reviewer", "at"}
+    # {"block", "decision", "reviewer", "at"}; a sign-off adds "signed": {"manifest_uri", "manifest_sha256"}
+    reviews: Annotated[list[dict[str, Any]], operator.add]
     params: dict[str, Any]  # passed to every block, e.g. {"data_class": "synthetic"} (OD-39)
 
 
@@ -65,9 +71,15 @@ class RunStatus(BaseModel):
 
 class Orchestrator:
     def __init__(
-        self, blocks: Sequence[Block], catalogue: Catalogue, bus: EventBus, checkpoint_path: Path | str
+        self,
+        blocks: Sequence[Block],
+        catalogue: Catalogue,
+        bus: EventBus,
+        checkpoint_path: Path | str,
+        signer: SignOff | None = None,
     ) -> None:
         self.blocks = list(blocks)
+        self.signer = signer
         self.catalogue = catalogue
         self.bus = bus
         self._conn = sqlite3.connect(checkpoint_path, check_same_thread=False)
@@ -80,6 +92,8 @@ class Orchestrator:
     ) -> RunStatus:
         if self.app.get_state(self._config(run_id)).values:
             raise ValueError(f"run {run_id!r} already exists; use resume()")
+        if self.signer is not None and self.signer.is_signed(run_id):
+            raise ValueError(f"run {run_id!r} has a locked signed report; a change is a new run")
         initial: RunState = {
             "run_id": run_id,
             "artifacts": [
@@ -125,12 +139,23 @@ class Orchestrator:
         stopped = results[-1].get("block")
         if block is not None and block != stopped:
             raise ValueError(f"run {run_id!r} is waiting for review of {stopped}, not {block}")
-        entry = {"block": stopped, "decision": decision, "reviewer": reviewer, "at": _now()}
+        entry: dict[str, Any] = {"block": stopped, "decision": decision, "reviewer": reviewer, "at": _now()}
+        if decision == "approve" and self.signer is not None and self.signer.required(snap.values or {}):
+            # Raises SignOffError (a ValueError) when refused: nothing is recorded, the run stays at review.
+            entry["signed"] = self.signer.sign(run_id, snap.values or {}, self.blocks, reviewer, entry["at"])
         self.app.update_state(
             self._config(run_id),
             {"decision": {"decision": decision, "reviewer": reviewer}, "reviews": [entry]},
         )
         return self._invoke(run_id, None)
+
+    def signed_record(self, run_id: str) -> dict[str, str] | None:
+        """The signed copy's manifest URI and hash kept in the review entry, or None."""
+        values = self.app.get_state(self._config(run_id)).values or {}
+        for r in reversed(values.get("reviews") or []):
+            if r.get("signed"):
+                return dict(r["signed"])
+        return None
 
     def status(self, run_id: str, error: str | None = None) -> RunStatus:
         snap = self.app.get_state(self._config(run_id))

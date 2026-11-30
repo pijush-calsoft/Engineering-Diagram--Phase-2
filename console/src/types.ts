@@ -278,6 +278,35 @@ export type LineageRecord = {
   run_store_ref?: string;
 };
 
+// GET /api/runs/{id}/signed: the locked signed copy of a report (deck slide 77; OD-77, OD-40).
+export type HashedFile = { uri: string; sha256: string };
+export type SignedRecord = {
+  manifest_uri: string;
+  manifest_sha256: string;
+  manifest: {
+    manifest_version: string;
+    run_id: string;
+    block: string;
+    reviewer: string;
+    signed_at: string;
+    status_line: string;
+    report: HashedFile;
+    docx: HashedFile;
+    pdf: HashedFile;
+    cited_inputs: { kind: string | null; uri: string; sha256: string | null; note: string | null }[];
+  };
+};
+
+// GET /api/runs/{id}/signed/verify: every hash of the signed copy recomputed.
+export type SignedVerification = {
+  run_id: string;
+  signed: boolean;
+  intact: boolean;
+  manifest_sha256: string | null;
+  checks: { item: string; uri: string | null; expected: string | null; actual: string | null; ok: boolean }[];
+  problems: string[];
+};
+
 // GET /api/review-queue
 export type QueueItem = {
   run_id: string;

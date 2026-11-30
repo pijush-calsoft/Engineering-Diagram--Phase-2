@@ -52,20 +52,23 @@ def _cell(text: str) -> str:
     return f"[#{typst_str(text)}]"
 
 
-def to_typst(report: Report, meta: dict[str, Any]) -> str:
-    """The Typst source of the report (kept separate from compiling so tests can read it)."""
+def to_typst(report: Report, meta: dict[str, Any], status_line: tuple[str, str] | None = None) -> str:
+    """The Typst source of the report (kept separate from compiling so tests can read it).
+
+    ``status_line`` (bold lead, rest) replaces the draft line and the footer lead (signed copy)."""
+    lead, rest = status_line or (DRAFT_LEAD, DRAFT_REST)
     doc_title = title(meta)
     lines = [
         f"#set document(title: {typst_str(doc_title)}, date: none)",
         '#set page(paper: "a4", margin: 2cm, footer: context align(center, text(size: 8pt)['
-        f"#{typst_str(f'{DRAFT_LEAD}Run {report.run_id}, page ')}"
+        f"#{typst_str(f'{lead}Run {report.run_id}, page ')}"
         '#counter(page).display("1 of 1", both: true)]))',
         f'#set text(font: "{FONT}", size: 10.5pt, lang: "en", hyphenate: false)',
         "#set par(justify: false)",
         "#set table(stroke: 0.4pt + gray, inset: 4pt)",
         f'#text(size: 17pt, weight: "bold")[#{typst_str(doc_title)}]',
         "",
-        f"#par[#strong[#{typst_str(DRAFT_LEAD)}]#{typst_str(DRAFT_REST)}]",
+        f"#par[#strong[#{typst_str(lead)}]#{typst_str(rest)}]",
         "",
         "#table(columns: (auto, 1fr), "
         + ", ".join(f"{_cell(k)}, {_cell(v)}" for k, v in meta_rows(report, meta))
@@ -92,9 +95,9 @@ def to_typst(report: Report, meta: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def to_pdf(report: Report, meta: dict[str, Any]) -> bytes:
+def to_pdf(report: Report, meta: dict[str, Any], status_line: tuple[str, str] | None = None) -> bytes:
     compiler = typst.Compiler(ignore_system_fonts=True)
-    pdf = compiler.compile(input=to_typst(report, meta).encode("utf-8"), format="pdf")
+    pdf = compiler.compile(input=to_typst(report, meta, status_line).encode("utf-8"), format="pdf")
     if not isinstance(pdf, bytes):  # a single PDF, never pages (pages are PNG/SVG only)
         raise RuntimeError("Typst did not return one PDF document")
     return pdf

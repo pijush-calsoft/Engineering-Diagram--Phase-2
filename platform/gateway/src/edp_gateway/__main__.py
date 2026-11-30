@@ -3,10 +3,16 @@
 ``python -m edp_gateway check``  one short call per configured role and one embedding, on
                                  synthetic text only; prints models, tokens and cost, never the key.
 ``python -m edp_gateway usage``  totals from the usage log, by service, kind, model and status.
+``python -m edp_gateway benchmark [--out DIR]``
+                                 the nightly benchmark (ADR-0013): fixed synthetic tasks per
+                                 configured role, deterministic checks, a dated JSON result in
+                                 DIR (default <EDP_DATA_DIR>/gateway/benchmark). Exit 0 all
+                                 passed, 1 a task failed, 2 not run (no key or no role).
 """
 
 import argparse
 import json
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -56,13 +62,24 @@ def check(gw: Gateway) -> int:
     return 1 if failures else 0
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(prog="python -m edp_gateway", description=__doc__)
-    ap.add_argument("command", choices=["check", "usage"])
-    args = ap.parse_args()
-    gw = Gateway(GatewayConfig.load())
+def main(argv: list[str] | None = None, gw: Gateway | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m edp_gateway",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("command", choices=["check", "usage", "benchmark"])
+    ap.add_argument("--out", type=Path, help="benchmark: folder for the result file")
+    args = ap.parse_args(argv)
+    gw = gw or Gateway(GatewayConfig.load())
     if args.command == "check":
         return check(gw)
+    if args.command == "benchmark":
+        from edp_gateway import benchmark
+
+        code, path = benchmark.run(gw, args.out or gw.config.data_dir / "gateway" / "benchmark")
+        print(benchmark.report(path))
+        return code
     print(json.dumps({"spent_usd": gw.usage.spent_usd(), "by_group": gw.usage.summary()}, indent=2))
     return 0
 

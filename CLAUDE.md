@@ -43,10 +43,10 @@ The plan, the deck and its text copy are internal reference documents: they are 
 
 ```
 contracts/      edp-contracts: plug-in contract v0.1, artifact schemas, JSON Schema exports (contracts/schemas/)
-platform/       kit/ (event bus, block service), fabric/, catalogue/ (Phase 1 local adapters, ADR-0008); gateway/ (Model Gateway, ADR-0009)
-blocks/         b1_parser (DXF, DWG, PDF, STEP, IGES, STL, scans), b2_interpretation (rule-based), b3_knowledge_graph (SQLite adapter), b4_generation (plate and bracket templates), b5_opencad (static check, sandbox, independent checks, STEP), b6_solvers (Gmsh + CalculiX, mesh check, convergence study), b7_surrogate (DoE, GP surrogate, failure envelope, MLflow), b8_report (fact-checked DOCX and PDF, LLM narrative and judge); optimiser/ (R2), twin/ (R3) not started
-domain_packs/   per-family material cards, load cases, block 7 DoE settings (construction; sheet_metal for brackets; ADR-0010)
-orchestrator/   LangGraph graph, stub blocks 1-8, SQLite checkpointer (ADR-0001); console API, audit-trail input, backup and restore
+platform/       kit/ (event bus, block service), fabric/, catalogue/ (Phase 1 local adapters, ADR-0008); gateway/ (Model Gateway, ADR-0009; Presidio and benchmark, ADR-0013)
+blocks/         b1_parser (DXF, DWG, PDF, STEP, IGES, STL, scans), b2_interpretation (rule-based), b3_knowledge_graph (SQLite adapter), b4_generation (plate and bracket templates), b5_opencad (static check, sandbox, independent checks, STEP), b6_solvers (Gmsh; CalculiX, Code_Aster and FEniCSx connectors chosen by `params["solver"]`; mesh check, convergence study, FMEA input), b7_surrogate (DoE, GP surrogate, failure envelope, MLflow), b8_report (fact-checked DOCX and PDF, LLM narrative and judge, signed copies); optimiser/ (R2), twin/ (R3) not started
+domain_packs/   per-family material cards, load cases, FMEA sheet, block 7 DoE settings (construction; sheet_metal for brackets; ADR-0010)
+orchestrator/   LangGraph graph, stub blocks 1-8, SQLite checkpointer (ADR-0001); console API, audit-trail input, locked signed copies, backup and restore
 console/        React + Vite + TS console (Phase 1 shell + chat panel, assistant-ui); served by edp_orchestrator.server
 mcp/            edp-mcp: MCP server, one tool per block, stdio only (ADR-0012)
 eval/           edp-eval: golden manifests, metrics, synthetic drawing generator incl. construction base plates (plan §7, OD-7, OD-55)
@@ -68,6 +68,7 @@ uv run python -m edp_ci.license_gate      # licence policy gate
 uv run python -m edp_contracts.export     # regenerate contracts/schemas/*.json
 uv run python -m edp_gateway check       # live check of every configured model (synthetic text; never prints the key)
 uv run python -m edp_gateway usage       # model spend and tokens from the usage log
+uv run python -m edp_gateway benchmark [--out DIR]   # nightly benchmark: 5 synthetic tasks through the gateway (ADR-0013); exit 0 pass, 1 fail, 2 nothing ran (no key)
 bash scripts/ci/run_ci.sh                 # everything CI runs
 uv export --format requirements.txt --no-dev --no-hashes --frozen -o requirements.txt   # after any dependency change
 uv export --format requirements.txt --no-hashes --frozen -o requirements-dev.txt
@@ -88,6 +89,7 @@ uv run python -m edp_orchestrator.server --data-dir var/console --golden eval/go
 uv run python -m edp_eval.synth --out eval/golden/data/synthetic --count 80 --seed 2026 --uri-prefix s3://edp-fabric/golden/synthetic
 uv run python -m edp_eval.synth --out eval/golden/data/construction --construction 24 --seed 2026 --uri-prefix s3://edp-fabric/golden/construction
 uv run python -m edp_orchestrator --file eval/golden/data/construction/con-iso-base_plate-003.dxf --data-dir var/con --real-blocks --domain-pack construction --approve-as design-lead   # drawing to signed report; needs CalculiX and Gmsh (setup guide §3a)
+# block 6 solver per run: params["solver"] = "calculix" (default), "code_aster" (OD-74) or "fenicsx" (OD-75), set with the CLI `--solver` flag or in the run params (an MCP tool call or `Orchestrator.start`); no console option yet; setup guide §3a
 uv run python -m edp_eval.suites.generation --golden eval/golden/data/synthetic --value-tol 1e-6 [--family bracket] [--workers 4]   # Phase 4 exit criteria (blocks 1 to 5)
 uv run python -m edp_eval.suites.mesh_convergence --golden eval/golden/data/construction --ids 006 003 000 --variant 003:30 --factors 1.41 1 0.71 0.5 --budget-s 200 --out var/mesh-convergence.json   # block 6 mesh convergence (OD-57); about 800 s, needs CalculiX and Gmsh
 uv run python -m edp_mcp --data-dir var/mcp   # MCP tools over stdio, one per block (ADR-0012, OD-69)

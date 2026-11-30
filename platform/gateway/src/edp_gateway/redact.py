@@ -2,8 +2,8 @@
 
 OD-39 allows drawings to go to the OpenAI API for the POC, but organisation policy still
 forbids client-identifying information and personal data in prompts to external systems.
-Plan Phase 1 names Presidio for PII redaction; it needs a spaCy language model that is not
-installed here, so this POC redactor is deterministic (OD-51):
+Plan Phase 1 names Presidio for PII redaction. These deterministic rules run on every call
+(OD-51); for client data, Presidio runs after them (``pii.py``, ADR-0013, OD-78):
 
 1. terms listed in ``EDP_REDACT_TERMS`` (client and company names; kept only in ``.env``),
 2. e-mail addresses, and phone numbers (8 or more digits) that start with ``+`` or follow a

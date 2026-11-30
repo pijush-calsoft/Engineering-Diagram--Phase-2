@@ -8,6 +8,8 @@ import type {
   RunEvent,
   RunSummary,
   RunView,
+  SignedRecord,
+  SignedVerification,
   Spend,
 } from "./types";
 
@@ -62,6 +64,11 @@ export const api = {
     }).then((r) => json<{ run_id: string }>(r)),
   reportUrl: (id: string) => `/api/runs/${id}/report.docx`,
   reportPdfUrl: (id: string) => `/api/runs/${id}/report.pdf`,
+  // The locked signed copy, written once when block 8's sign-off is approved (404 before).
+  signed: (id: string) => fetch(`/api/runs/${id}/signed`).then((r) => json<SignedRecord>(r)),
+  signedVerify: (id: string) => fetch(`/api/runs/${id}/signed/verify`).then((r) => json<SignedVerification>(r)),
+  signedDocxUrl: (id: string) => `/api/runs/${id}/signed.docx`,
+  signedPdfUrl: (id: string) => `/api/runs/${id}/signed.pdf`,
   lineage: (id: string) => fetch(`/api/runs/${id}/lineage`).then((r) => json<LineageRecord[]>(r)),
   lineageJsonlUrl: (id: string) => `/api/runs/${id}/lineage.jsonl`,
   openLineageUrl: (id: string) => `/api/runs/${id}/openlineage.json`,

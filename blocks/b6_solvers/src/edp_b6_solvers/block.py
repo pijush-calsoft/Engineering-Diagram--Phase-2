@@ -14,7 +14,8 @@ For each load case in the domain pack that applies to the part family:
 2. Build the boundary conditions from the load case. ``base_plate_uplift``: the anchor-bolt
    bores are fixed and the column's tension is spread over the top-face nodes inside the column
    footprint, centred on the plate.
-3. Run CalculiX and read the maximum von Mises stress and displacement.
+3. Run the selected solver (``params["solver"]``: ``calculix`` by default, ``code_aster``; table
+   ``SOLVERS``) and read the maximum von Mises stress and displacement.
 4. Margin = allowable / computed, with allowable = f_y / gamma_M0 from the material card
    (``Margin.margin``; deck slide 53: "margin is capacity over demand; 1.0 means failure").
 
@@ -27,14 +28,15 @@ footprint. The peak stress at a fixed bore edge is mesh-sensitive.
 """
 
 import hashlib
+import importlib
 import os
 import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from edp_b6_solvers import calculix, mesh_check, packs
+from edp_b6_solvers import calculix, fmea, mesh_check, packs
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag, SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.margins import SCHEMA_VERSION, Margin, Margins
@@ -54,6 +56,51 @@ DEFAULT_TIMEOUT_S = 1800.0  # deck slide 48 CalculiX adapter spec example: "time
 # plates (OD-55). A flat plate in any other pack is the generic ``plate`` family.
 FAMILY_BY_PACK = {"construction": "base_plate"}
 PLATE_ROLES = ("length", "width", "thickness")
+
+
+class Connector(NamedTuple):
+    """One solver connector (OD-3 "all solver"; plan §4.2 block 6), by module and function names.
+
+    Every connector module in ``edp_b6_solvers`` has the call style of the CalculiX connector:
+
+    - ``write(mesh, E, nu, fixed, loads) -> job``: the solver's input for block 6's linear static
+      problem (units mm, N, MPa; ``fixed`` node ids clamped in x, y, z; ``loads`` node id -> (fx, fy, fz));
+    - ``run(job, mesh, timeout) -> calculix.Results``: solve it in a separate process, raise
+      ``calculix.SolverUnavailableError`` when the tool is not installed and ``RuntimeError`` when it fails.
+
+    The functions are looked up when a run starts, so a module is imported only when it is selected.
+    """
+
+    module: str
+    write: str
+    run: str
+    run_prefix: str  # solver run ids: "<prefix>-<10 hex>"
+
+
+# Solver selection, ``params["solver"]`` (default ``DEFAULT_SOLVER``). Add a connector with one line.
+SOLVERS: dict[str, Connector] = {
+    "calculix": Connector("calculix", "write_inp", "run_ccx", "ccx"),
+    "code_aster": Connector("code_aster", "write_study", "run_code_aster", "aster"),
+    "fenicsx": Connector("fenicsx", "write_job", "run_fenicsx", "fx"),
+}
+DEFAULT_SOLVER = "calculix"  # plan Phase 5 task 3: CalculiX is the default structural solver
+
+
+def solve(
+    solver: str,
+    mesh: calculix.Mesh,
+    E: float,
+    nu: float,
+    fixed: list[int],
+    loads: dict[int, tuple[float, float, float]],
+    timeout: float,
+) -> calculix.Results:
+    """Write and run block 6's linear static problem with the named connector (``SOLVERS``)."""
+    conn = SOLVERS[solver]
+    module = importlib.import_module(f"edp_b6_solvers.{conn.module}")
+    job = getattr(module, conn.write)(mesh, E, nu, fixed, loads)
+    result: calculix.Results = getattr(module, conn.run)(job, mesh, timeout)
+    return result
 
 
 def timeout_s() -> float:
@@ -144,6 +191,9 @@ class SolverConnectors:
         reason = skip_reason(req)
         if reason:
             return pass_through(self.name, self.produces, req, reason)
+        solver = str(req.params.get("solver") or DEFAULT_SOLVER)
+        if solver not in SOLVERS:
+            return self._fail(req, "UNKNOWN_SOLVER", f"solver {solver!r} is not one of {sorted(SOLVERS)}")
         pack_name = str(req.params["domain_pack"])
         steps = [a for a in req.inputs if a.kind == "step"]
         graphs = [a for a in req.inputs if a.kind == "design_graph"]
@@ -154,6 +204,12 @@ class SolverConnectors:
             cases = packs.load(pack_name, "load_cases.json")
         except packs.PackError as exc:
             return self._fail(req, "DOMAIN_PACK_MISSING", str(exc))
+        # The pack's FMEA sheet (OD-76) is read before meshing: a bad sheet fails the run before
+        # any solver time is spent or any output is written.
+        try:
+            sheet = fmea.load_pack(pack_name)
+        except fmea.FmeaError as exc:
+            return self._fail(req, "FMEA_INVALID", str(exc))
         graph = DesignGraph.model_validate_json(self.store.read(graphs[0].uri))
         outline = _outline(graph)
         try:
@@ -229,11 +285,12 @@ class SolverConnectors:
                         )
                     )
                     continue
-                run_id = f"ccx-{uuid.uuid4().hex[:10]}"
+                run_id = f"{SOLVERS[solver].run_prefix}-{uuid.uuid4().hex[:10]}"
                 t0 = time.perf_counter()
-                result = calculix.run_ccx(
-                    calculix.write_inp(mesh, card.E, card.nu, fixed, loads), mesh, timeout_s()
-                )
+                try:
+                    result = solve(solver, mesh, card.E, card.nu, fixed, loads, timeout_s())
+                except calculix.SolverUnavailableError as exc:
+                    return self._fail(req, exc.code, str(exc))
                 allowable = card.fy / card.gamma_M0
                 where = SourceLocator(
                     file_id=hashlib.sha256(step_bytes).hexdigest(),
@@ -257,7 +314,7 @@ class SolverConnectors:
                 runs.append(
                     SolverRun(
                         solver_run_id=run_id,
-                        solver="calculix",
+                        solver=solver,
                         solver_version=result.extra.get("version"),
                         load_case_id=lc["id"],
                         load_case_row=cases.locator(lc["id"]),
@@ -311,7 +368,24 @@ class SolverConnectors:
                         target=m.governing_location,
                     )
                 )
+        # FMEA sheet of the pack (OD-76): every failure mode is matched to a margin by load case
+        # and quantity; a mode with no margin is listed as not checked.
+        fmea_summary = None
+        if sheet is not None:
+            checks = fmea.coverage(sheet, margins, [lc["id"] for lc in cases.data["load_cases"]])
+            flags.extend(fmea.coverage_flags(checks))
+            if sheet.illustrative:
+                flags.append(
+                    Flag(
+                        code="ILLUSTRATIVE_FMEA",
+                        message="the FMEA sheet is illustrative (OD-76)",
+                        severity="info",
+                    )
+                )
+            fmea_summary = fmea.summary(checks)
         metrics: dict[str, Any] = {
+            "solver": solver,
+            "fmea": fmea_summary,
             "thickness_mm": outline["thickness"],
             "overrides": overrides(req),
             "mesh_seconds": round(mesh_seconds, 2),

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Plan reference | plan §6 Phase 6 (4 weeks, R1); deck slides 40, 56, 59 |
-| Status | In progress. Descriptive and diagnostic report with fact check, DOCX and PDF, envelope section, LLM narrative and advisory LLM judge (first form, no live model run) built for the construction slice; element-level lineage export and OpenLineage events built; console views for envelope, script, audit trail and review queue built; hardening performed and recorded for the local POC. DeepEval, report versions, locked signed copies and an OS sandbox for generated code not built |
-| Last updated | 2026-11-27 |
+| Status | In progress. Descriptive and diagnostic report with fact check, DOCX and PDF, envelope section, LLM narrative and advisory LLM judge (first form, no live model run) built for the construction slice; element-level lineage export and OpenLineage events built; console views for envelope, script, audit trail and review queue built; hardening performed and recorded for the local POC; locked signed copies with a SHA-256 manifest built in a first form 2026-11-30 (§14, OD-77). DeepEval, report versions, PDF/A, a cryptographic signature and an OS sandbox for generated code not built |
+| Last updated | 2026-11-30 |
 
 ## 1. What was built
 
@@ -15,6 +15,7 @@
 | Report text from fixed templates; numbers inserted by code; diagnostic: the anchor hole nearest the peak | `edp_b8_report.compose` |
 | DOCX with a "DRAFT: not signed off" line, run and pack hashes, seven sections, and a claims table with each figure's Run Store reference | `edp_b8_report.docx_writer` |
 | Sign-off as a review stop (`SIGN_OFF_REQUIRED`); a failed fact check fails the run so it cannot be approved past (AC-P6-03) | `InsightReport.run` |
+| Locked signed copy written once on approval of the sign-off stop, with a SHA-256 manifest (2026-11-30, §14, OD-77) | `edp_orchestrator.signoff`, `edp_b8_report.signed` |
 | Console design check (2026-11-26): editable model, margin, report with fact-check count, DOCX download, sign-off; generated model in the 3D viewer with the peak-stress point; **change the thickness and run again** as a new run, the report citing the changed value from the run's parameters next to the drawing's value | `console/src/components/Results.tsx`, `edp_orchestrator.server` (`/model`, `/report.docx`, `/rerun`), `edp_kit.overrides` |
 
 ## 2. Exit criteria (acceptance-criteria.md §7)
@@ -25,9 +26,9 @@
 | AC-P6-02 numbers inserted from the Run Store by code | **Met by construction**: templates hold placeholders only, and the checker rejects any number that is not a cited claim. With the LLM narrative the model sees and types no figure: claims and digit tokens are masked and code fills them (§8). Not checked: numbers inside block 7's free text, printed as identifiers (OD-73) |
 | AC-P6-03 a fact-check failure blocks the report | **Met**: no DOCX or PDF is written and the run fails; the check runs on the final, narrated text (test with a faulty substitution) |
 | AC-P6-04 DeepEval faithfulness | **Partly built**: an advisory LLM judge through the Model Gateway returns faithful, unsupported and score per narrated section (§8, OD-66). Not DeepEval (ADR-0009 review needed), no thresholds (TBD-AC-6), tested with a fake backend only; not yet measured on a live model |
-| AC-P6-05 lineage export | **Built and tested on stub and synthetic runs, and on a copy of earlier demo runs** (§10): one record per output item with locators, block, version, model calls and reviewer; OpenLineage RunEvents written, not sent (no Marquez, OD-21). Measurement method TBD-AC-12; identifiers OD-70. No block other than block 8 records `model_calls` yet, and block 8 only with a configured gateway |
+| AC-P6-05 lineage export | **Built and tested on stub and synthetic runs, and on a copy of earlier demo runs** (§10): one record per output item with locators, block, version, model calls and reviewer; OpenLineage RunEvents written, not sent (no Marquez, OD-21). Measurement method TBD-AC-12; identifiers OD-70. No block other than block 8 records `model_calls` yet, and block 8 only with a configured gateway. Since 2026-11-30 the signed DOCX, PDF and manifest are catalogue artifacts of block 8 (`signed_docx`, `signed_pdf`, `signed_manifest`) and appear in the audit trail with the approval (§14); tested with the platform sign-off tests, not re-measured on a demo run |
 | AC-P6-06 console highlight of every item | **In progress**: drawing items, chat citations, script parameters (block 4) and audit-trail records highlight their source on the drawing (§11). Not measured item by item (TBD-AC-12) |
-| AC-P6-07 console completion | **In progress, most views present**: live pipeline map, drawing workspace with layers, 3D viewer, chat, margins and failure envelope, read-only script view, files (DOCX, PDF, lineage downloads), audit trail, review queue with Resume (§11). Not built: chat with run plans, a script editor (read-only only), stress contour plot, report versions |
+| AC-P6-07 console completion | **In progress, most views present**: live pipeline map, drawing workspace with layers, 3D viewer, chat, margins and failure envelope, read-only script view, files (DOCX, PDF, lineage downloads), audit trail, review queue with Resume (§11); since 2026-11-30 the signed copy and its hash after sign-off (§14; not checked in a browser by the coordinator). Not built: chat with run plans, a script editor (read-only only), stress contour plot, report versions |
 | AC-P6-08 hardening | **Performed and recorded for the local POC** (§7; OD-67; no numeric target, TBD-AC-11): load test, chaos test and a real-pipeline drill, security review (14 findings), backup and restore drill, runbook. Still open: file and network isolation for generated code (OS sandbox), the chat's injection guard flags but does not block, single tenant only |
 
 ## 3. Found while building
@@ -56,7 +57,7 @@ The demo script, with setup steps, timings and expected questions, is [../demo/r
 
 ## 5. Still open
 
-Predictive and prescriptive levels (Release 2); DeepEval metrics and thresholds for the LLM judge (OD-66, TBD-AC-6) and a live-model evaluation of the narrative; report versions per audience (deck slide 59); locked signed copies and PDF/A (deck slide 77, OD-61); the sign-off wording (OD-40, OD-61); envelope plots in the report (plan §4.2 matplotlib / Plotly); font licences in the PDF (OD-71); `Report.format` for two formats (OD-72); a free script editor and the report studio in the console; Marquez (OD-21); an OS sandbox for generated code (OD-67). Status of each section below.
+Predictive and prescriptive levels (Release 2); DeepEval metrics and thresholds for the LLM judge (OD-66, TBD-AC-6) and a live-model evaluation of the narrative; report versions per audience (deck slide 59); for signed copies (first form built, §14): PDF/A, who may sign, the Fabric `final` zone and branch protection, a cryptographic signature, and signing through the MCP path (OD-77, OD-61); the sign-off wording (OD-40, OD-61); envelope plots in the report (plan §4.2 matplotlib / Plotly); font licences in the PDF (OD-71); `Report.format` for two formats (OD-72); a free script editor and the report studio in the console; Marquez (OD-21); an OS sandbox for generated code (OD-67). Status of each section below.
 
 ## 6. Envelope section and PDF (2026-11-27)
 
@@ -147,3 +148,15 @@ A run's Fabric folder held three `b8_report.report.json`, two `.docx` and one `.
 - Block 6 convergence default factors are now 1.41, 1.0, 0.71 (OD-57); docs say the recorded study predates the high-order optimiser.
 - Docs: demo script (coverage count, all three block 7 stop reasons), lineage record count (82 listed of 83), narrative default cited as a starting value (OD-66). Mesh-convergence suite tests generate drawings in a temporary folder instead of skipping without the git-ignored golden set.
 
+## 14. Locked signed copies (2026-11-30; deck slide 77, OD-61, OD-77)
+
+Deck slide 77: "Signed copies are locked". Code: `orchestrator/src/edp_orchestrator/signoff.py`, `blocks/b8_report/src/edp_b8_report/signed.py`; operator steps in [runbooks/console.md](../runbooks/console.md) ("Signed report copies").
+
+- **On approval** of block 8's `SIGN_OFF_REQUIRED` stop, block 8 renders the signed DOCX and PDF once (`render_signed`) from the same report JSON and document metadata as the draft, with the line "Signed off by <reviewer> on <YYYY-MM-DD>. Locked copy: its SHA-256 hashes are recorded in the run's sign-off manifest." in place of the draft line. The wording is a placeholder pending OD-40; the reviewer is the text typed (a role).
+- **Manifest**: SHA-256 of the report JSON, the signed and draft DOCX and PDF, every block 8 input and the domain-pack files, with the reviewer text, UTC time and run id, written to the run's dataset in the Data Fabric (cleaned zone). Catalogue kinds `signed_docx`, `signed_pdf`, `signed_manifest`; the manifest's own hash is also kept in the checkpoint's review entry.
+- **Locked**: a second sign-off is refused (409); a run id with a signed copy cannot be reused (checked against the Fabric too); `verify` recomputes every hash and lists mismatches. Endpoints `GET /api/runs/{id}/signed`, `/signed/verify`, `/signed.pdf`, `/signed.docx` (404 before sign-off; the files are served only while their hashes match); an empty reviewer answers 422. The console shows the signed copy and its hash; CLI `--approve-as` now signs too.
+- Runs made before this change cannot be signed (no stored document metadata): run them again.
+
+Not decided (OD-77): PDF/A; who may sign (today anyone who can reach the local console); the Fabric `final` zone and lakeFS branch protection; a cryptographic signature (today hashes only); the wording (OD-40). MCP calls to block 8 do not sign (OD-69).
+
+Verification: the builder reported 8 tests in `orchestrator/tests/test_platform_signoff.py`. Coordinator, 2026-11-30: run with the block 6 and gateway tests ([phase-5.md](phase-5.md) §9), exit 0; `--collect-only` lists 8 sign-off tests. The console view and a signed demo run were not checked by the coordinator.

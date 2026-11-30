@@ -4,11 +4,13 @@ Every call, in order:
 
 1. Resolve the model for the role from configuration (OD-43); a role without a model fails.
 2. Refuse images marked as client data until an image masking step exists (OD-39, OD-51).
-3. Redact the instructions and every untrusted input (``redact.py``).
+3. Redact the instructions and every untrusted input (``redact.py``); for client data, also
+   with Presidio (``pii.py``, ADR-0013).
 4. Screen untrusted inputs for prompt injection and wrap them as ``<data>`` (``guard.py``).
 5. Refuse the call if the logged spend has reached ``EDP_LLM_BUDGET_USD`` (plan §4.1: budgets).
 6. Call the backend; validate structured output against the caller's pydantic model.
-7. Log the call with tokens, cost and flags, but no prompt text (``usage.py``).
+7. Log the call with tokens, cost, flags and redaction counts, but no prompt text (``usage.py``);
+   an error message is redacted the same way before it is logged.
 """
 
 import base64
@@ -17,7 +19,8 @@ import json
 import time
 import uuid
 from collections import Counter
-from typing import Any, Literal
+from collections.abc import Callable
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ValidationError
 
@@ -25,7 +28,8 @@ from edp_contracts import Flag
 from edp_gateway import guard
 from edp_gateway.backend import Backend, LiteLLMBackend
 from edp_gateway.config import GatewayConfig
-from edp_gateway.redact import Redactor
+from edp_gateway.pii import PRESIDIO_DATA_CLASSES, PiiUnavailable, PresidioRedactor
+from edp_gateway.redact import Redaction, Redactor
 from edp_gateway.usage import CallRecord, UsageLog
 
 Role = Literal["text", "vision", "code", "judge"]
@@ -49,6 +53,10 @@ class ImageNotAllowed(GatewayError):
 
 
 class OutputInvalid(GatewayError):
+    pass
+
+
+class PiiRedactionUnavailable(GatewayError):
     pass
 
 
@@ -93,11 +101,46 @@ class EmbeddingResult(BaseModel):
 
 
 class Gateway:
-    def __init__(self, config: GatewayConfig, backend: Backend | None = None, usage: UsageLog | None = None):
+    def __init__(
+        self,
+        config: GatewayConfig,
+        backend: Backend | None = None,
+        usage: UsageLog | None = None,
+        pii: Callable[[str], Redaction] | None = None,  # default: Presidio (tests pass a stub)
+    ):
         self.config = config
         self._backend = backend
         self.usage = usage or UsageLog(config.data_dir / "gateway" / "usage.sqlite")
         self._redact = Redactor(config.redact_terms)
+        self._pii = pii or PresidioRedactor()  # loads on the first client call, not here
+
+    @property
+    def can_call(self) -> bool:
+        """True when a backend was given or a key is set; says nothing about the key's validity."""
+        return self._backend is not None or bool(self.config.api_key)
+
+    def _clean(self, text: str, data_class: str, rec: CallRecord) -> Redaction:
+        """Deterministic rules, then Presidio for client data; Presidio time is added to ``rec.pii_ms``."""
+        r = self._redact(text)
+        # Fail closed: only a known class outside PRESIDIO_DATA_CLASSES skips Presidio; a misspelt or
+        # unknown class (embed() takes a plain argument, not a validated request) is screened.
+        if data_class in get_args(DataClass) and data_class not in PRESIDIO_DATA_CLASSES:
+            return r
+        started = time.perf_counter()
+        try:
+            p = self._pii(r.text)
+        except PiiUnavailable as e:
+            raise PiiRedactionUnavailable(f"{e}; client data is not sent unscreened (ADR-0013)") from e
+        finally:
+            rec.pii_ms = round((rec.pii_ms or 0.0) + (time.perf_counter() - started) * 1000, 3)
+        return Redaction(text=p.text, kinds=r.kinds + p.kinds)
+
+    def _log_error(self, e: Exception, rec: CallRecord) -> None:
+        msg = f"{type(e).__name__}: {e}"[:300]
+        try:
+            rec.error = self._clean(msg, rec.data_class, rec).text
+        except Exception:  # noqa: BLE001 - never let screening the message hide the original error
+            rec.error = f"{type(e).__name__} (message withheld: PII redaction unavailable)"
 
     @property
     def backend(self) -> Backend:
@@ -144,16 +187,16 @@ class Gateway:
                     "client images need title-block masking before they may leave (OD-39, OD-51)"
                 )
             kinds: Counter[str] = Counter()
-            instructions = self._redact(req.instructions)
+            instructions = self._clean(req.instructions, req.data_class, rec)
             kinds += instructions.kinds
             inputs = []
             for text in req.inputs:
-                r = self._redact(text)
+                r = self._clean(text, req.data_class, rec)
                 kinds += r.kinds
                 inputs.append(r.text)
             user = None
             if req.user is not None:
-                u = self._redact(req.user)
+                u = self._clean(req.user, req.data_class, rec)
                 kinds += u.kinds
                 user = u.text
             rec.redactions = dict(kinds)
@@ -195,7 +238,7 @@ class Gateway:
             flags = self._flags(injection, rec)
             return CompletionResult(text=reply.text, parsed=parsed, usage=self._usage(rec), flags=flags)
         except Exception as e:
-            rec.error = self._redact(f"{type(e).__name__}: {e}"[:300]).text
+            self._log_error(e, rec)
             raise
         finally:
             self.usage.record(rec)
@@ -220,7 +263,7 @@ class Gateway:
             kinds: Counter[str] = Counter()
             clean = []
             for text in texts:
-                r = self._redact(text)
+                r = self._clean(text, data_class, rec)
                 kinds += r.kinds
                 clean.append(r.text)
             rec.redactions = dict(kinds)
@@ -235,7 +278,7 @@ class Gateway:
             rec.status = "ok"
             return EmbeddingResult(vectors=reply.vectors, usage=self._usage(rec), flags=self._flags([], rec))
         except Exception as e:
-            rec.error = self._redact(f"{type(e).__name__}: {e}"[:300]).text
+            self._log_error(e, rec)
             raise
         finally:
             self.usage.record(rec)

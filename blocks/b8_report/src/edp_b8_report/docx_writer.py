@@ -26,12 +26,15 @@ from edp_contracts.artifacts.report import Report
 __all__ = ["TITLES", "to_docx"]
 
 
-def to_docx(report: Report, meta: dict[str, Any]) -> bytes:
+def to_docx(report: Report, meta: dict[str, Any], status_line: tuple[str, str] | None = None) -> bytes:
+    """The report as DOCX. ``status_line`` (bold lead, rest) replaces the draft line; the signed copy
+    passes ``layout.signed_status`` (``edp_b8_report.signed``)."""
+    lead, rest = status_line or (DRAFT_LEAD, DRAFT_REST)
     doc = Document()
     doc.add_heading(title(meta), level=0)
     status = doc.add_paragraph()
-    status.add_run(DRAFT_LEAD).bold = True
-    status.add_run(DRAFT_REST)
+    status.add_run(lead).bold = True
+    status.add_run(rest)
     table = doc.add_table(rows=0, cols=2)
     for label, value in meta_rows(report, meta):
         row = table.add_row().cells

@@ -19,8 +19,17 @@ TITLES = {
 
 DRAFT_LEAD = "DRAFT: not signed off. "
 DRAFT_REST = "An engineer must review and sign this report before it is used."
+# The signed copy's status line (edp_b8_report.signed). Placeholder wording pending OD-40; OD-77.
+SIGNED_LEAD = "Signed off by {reviewer} on {date}. "
+SIGNED_REST = "Locked copy: its SHA-256 hashes are recorded in the run's sign-off manifest."
 CLAIMS_TITLE = "Figures and where they come from"
 CLAIMS_HEAD = ("Claim", "Value", "Unit", "Run Store reference")
+
+
+def signed_status(reviewer: str, date: str) -> tuple[str, str]:
+    """The status line (bold lead, rest) of a signed copy. ``reviewer`` is the text the person typed
+    when approving (a role, OD-40 open); ``date`` is the UTC date of the approval."""
+    return SIGNED_LEAD.format(reviewer=reviewer, date=date), SIGNED_REST
 
 
 def title(meta: dict[str, Any]) -> str:

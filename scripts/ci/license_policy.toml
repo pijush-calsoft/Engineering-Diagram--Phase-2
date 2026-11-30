@@ -32,7 +32,9 @@ ids = [
     # Software Foundation License" is not mapped and stays unknown.
     "PSF-2.0",
     # NOT NAMED IN PLAN SECTION 9. Proposed, needs confirmation by the accountable
-    # owner and legal. No installed distribution uses it at the time of writing.
+    # owner and legal. Since 2026-11-30 shellingham uses it (metadata License: 'ISC
+    # License'), pulled in by typer through spaCy for Presidio in the Model Gateway
+    # (OD-78, ADR-0013).
     "ISC",
 ]
 

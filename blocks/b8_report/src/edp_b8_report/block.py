@@ -16,7 +16,8 @@
    the run stops for a person (plan Phase 6 Insight task 3; deck slide 40).
 4. Otherwise writes the DOCX and the PDF (Typst, ADR-0011) and asks for engineer sign-off: the
    run pauses at review, and approving it is the sign-off (deck slide 77 "Signed copies are
-   locked"; OD-40 open on wording).
+   locked"; OD-40 open on wording). The orchestrator then writes the locked signed copy
+   (``edp_b8_report.signed``, ``edp_orchestrator.signoff``; OD-77).
 """
 
 import hashlib
@@ -32,8 +33,9 @@ from edp_b8_report.compose import Composed, compose_parts
 from edp_b8_report.docx_writer import to_docx
 from edp_b8_report.factcheck import RunStore, check
 from edp_b8_report.pdf_writer import to_pdf
+from edp_b8_report.signed import render_signed, signed_status
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag
-from edp_contracts.artifacts.report import SCHEMA_VERSION
+from edp_contracts.artifacts.report import SCHEMA_VERSION, Report
 from edp_gateway import Gateway, GatewayConfig
 from edp_kit import ArtifactStore, OverrideError, is_placeholder, overrides, pass_through, skip_reason
 
@@ -180,6 +182,8 @@ class InsightReport:
             Artifact(kind="pdf", uri=pdf_uri, schema_version="file", sources=by_kind["margins"].sources)
         )
         metrics["pdf_uri"] = pdf_uri
+        # What the signed copy is rendered from, beside report.json (edp_b8_report.signed; OD-77).
+        metrics["document_meta"] = meta
         flags = [
             Flag(
                 code="SIGN_OFF_REQUIRED",
@@ -191,6 +195,16 @@ class InsightReport:
         return BlockResult(
             run_id=req.run_id, status="needs_review", outputs=outputs, flags=flags, metrics=metrics
         )
+
+    def render_signed(
+        self, report_json: bytes, meta: dict[str, Any], reviewer: str, date: str
+    ) -> tuple[bytes, bytes, str]:
+        """(DOCX, PDF, status line) of the signed copy of a report this block wrote
+        (``edp_b8_report.signed``). Called by the orchestrator once, when a person approves the
+        sign-off stop (``edp_orchestrator.signoff``; OD-77)."""
+        docx, pdf = render_signed(Report.model_validate_json(report_json), meta, reviewer, date)
+        lead, rest = signed_status(" ".join(reviewer.split()), date)
+        return docx, pdf, lead + rest
 
     def _narrate(self, req: BlockRequest, composed: Composed) -> narrative.Outcome:
         """The report with narrated sections, or the template report and the reason it was kept.

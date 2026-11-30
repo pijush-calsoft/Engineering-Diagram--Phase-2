@@ -13,6 +13,11 @@ Audit trail (plan Phase 6 Audit task 1): ``/api/runs/{id}/lineage`` (JSON), ``li
 queue (``/api/review-queue``) lists runs waiting for a reviewer; ``/api/runs/{id}/resume`` continues
 a run that stopped mid-block, for example when the server was restarted during a run.
 
+Signed copies (deck slide 77, OD-77; ``edp_orchestrator.signoff``): approving block 8's sign-off
+writes the locked signed DOCX and PDF and their manifest once. ``/api/runs/{id}/signed`` returns the
+manifest, ``/signed/verify`` recomputes its hashes, ``/signed.docx`` and ``/signed.pdf`` serve the
+copies only while they match it; all four answer 404 before sign-off.
+
 Usage: ``uv run python -m edp_orchestrator.server --data-dir var [--port 8765] [--golden DIR ...]``
 """
 
@@ -46,6 +51,7 @@ from edp_gateway import DataClass, Gateway, GatewayConfig, GatewayError
 from edp_kit import InMemoryEventBus, OverrideError, parse_overrides
 from edp_orchestrator.audit import run_lineage
 from edp_orchestrator.graph import Orchestrator, RunStatus
+from edp_orchestrator.signoff import SIGNED_MANIFEST, SignedRecord, SignOff, SignOffError, Verification
 from edp_orchestrator.stubs import stub_blocks
 
 log = logging.getLogger(__name__)
@@ -160,8 +166,9 @@ class Console:
         real = discover_blocks()
         self.blocks: list[Block] = [real.get(b.name, b) for b in stub_blocks()]
         self.real = set(real)
+        self.signoff = SignOff(self.fabric, self.catalogue)
         self.orchestrator = Orchestrator(
-            self.blocks, self.catalogue, self.bus, data_dir / "checkpoints.sqlite"
+            self.blocks, self.catalogue, self.bus, data_dir / "checkpoints.sqlite", signer=self.signoff
         )
         self.golden = [golden] if isinstance(golden, Path) else list(golden or [])
         self.lock = threading.Lock()  # one pipeline run at a time (the load test measures the queue)
@@ -381,6 +388,21 @@ class Console:
             )
         return out
 
+    def has_signed(self, run_id: str) -> bool:
+        return run_id in self.uploads and SIGNED_MANIFEST in self.signoff.records(run_id)
+
+    def signed(self, run_id: str) -> SignedRecord | None:
+        return self.signoff.signed(run_id) if run_id in self.uploads else None
+
+    def signed_file(self, run_id: str, which: Literal["docx", "pdf"]) -> bytes | None:
+        """The signed copy, served only while it and its manifest match the checkpoint's record."""
+        recorded = self.orchestrator.signed_record(run_id)
+        return self.signoff.signed_file(run_id, which, recorded["manifest_sha256"] if recorded else None)
+
+    def verify_signed(self, run_id: str) -> Verification:
+        recorded = self.orchestrator.signed_record(run_id)
+        return self.signoff.verify(run_id, recorded["manifest_sha256"] if recorded else None)
+
     def _read(self, uri: str) -> bytes | None:
         return self.fabric.read(uri) if uri.startswith("fabric://") else None
 
@@ -581,6 +603,13 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             )
         # Pin the decision to the stop seen now: a second request queued behind the first is refused
         # by the orchestrator once the run has moved on to its next stop.
+        if decision.decision == "approve" and console.signoff.required({"results": status.results}):
+            if console.signoff.is_signed(run_id):
+                raise HTTPException(
+                    status_code=409, detail=f"run {run_id} is already signed off; it is locked"
+                )
+            if not decision.reviewer.strip():
+                raise HTTPException(status_code=422, detail="sign-off needs the reviewer (a role)")
         console.review(run_id, decision, block=decision.block or stopped)
         return {"run_id": run_id, "decision": decision.decision}
 
@@ -648,6 +677,57 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             content=data,
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{run_id}-report.pdf"'},
+        )
+
+    def signed_or_404(run_id: str) -> None:
+        # Existence only: a manifest that no longer parses must still reach /signed/verify.
+        if not console.has_signed(run_id):
+            raise HTTPException(status_code=404, detail=f"run {run_id} has no signed report")
+
+    @app.get("/api/runs/{run_id}/signed", response_model=SignedRecord)
+    def signed(run_id: str) -> SignedRecord:
+        """The signed copy's manifest (deck slide 77; OD-77). 404 before sign-off."""
+        signed_or_404(run_id)
+        try:
+            record = console.signed(run_id)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(
+                status_code=409, detail=f"the sign-off manifest of run {run_id} is unreadable"
+            ) from exc
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"run {run_id} has no signed report")
+        return record
+
+    @app.get("/api/runs/{run_id}/signed/verify", response_model=Verification)
+    def signed_verify(run_id: str) -> Verification:
+        """Recompute every hash in the manifest; ``intact`` is false and ``problems`` lists each change."""
+        signed_or_404(run_id)
+        return console.verify_signed(run_id)
+
+    def signed_file(run_id: str, which: Literal["docx", "pdf"]) -> bytes:
+        signed_or_404(run_id)
+        try:
+            data = console.signed_file(run_id, which)
+        except SignOffError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"run {run_id} has no signed report")
+        return data
+
+    @app.get("/api/runs/{run_id}/signed.docx")
+    def signed_docx(run_id: str) -> Response:
+        return Response(
+            content=signed_file(run_id, "docx"),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-report-signed.docx"'},
+        )
+
+    @app.get("/api/runs/{run_id}/signed.pdf")
+    def signed_pdf(run_id: str) -> Response:
+        return Response(
+            content=signed_file(run_id, "pdf"),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-report-signed.pdf"'},
         )
 
     def known(run_id: str) -> None:

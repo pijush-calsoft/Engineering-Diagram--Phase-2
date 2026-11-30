@@ -1,6 +1,6 @@
 # Block 6: Solver Connectors
 
-**Status: CalculiX connector built for the construction slice (2026-11-26); mesh convergence study and mesh quality check added (2026-11-27).** Package `edp_b6_solvers`.
+**Status: CalculiX connector built for the construction slice (2026-11-26); mesh convergence study and mesh quality check added (2026-11-27); Code_Aster and FEniCSx connectors, solver selection and the FMEA input added (2026-11-30).** Package `edp_b6_solvers`.
 
 Meshing, solver runs and margins per load case. Outputs: `margins`, and `solver_runs`, the Run Store record (schema in `edp_contracts.artifacts.solver_runs`).
 
@@ -87,8 +87,8 @@ When CalculiX fails, `run_ccx` raises `solver_failure`: the exit code (in hex) a
 | Folder | Solver | Role | Source | Note |
 |---|---|---|---|---|
 | `src/edp_b6_solvers/calculix.py` | CalculiX | Default structural solver | plan Phase 5 task 3 | **Built.** GPL: separate process (plan §9); setup guide §3a |
-| `code_aster/` | Code_Aster | Cases CalculiX cannot cover | plan Phase 5 task 3 | Not started. GPL: separate process or container |
-| `fenicsx/` | FEniCSx | Custom physics | plan Phase 5 task 3 | Not started |
+| `src/edp_b6_solvers/code_aster.py` | Code_Aster | Cases CalculiX cannot cover | plan Phase 5 task 3 | **Built** (2026-11-30, OD-74): linear static only. GPL: separate process (plan §9); setup guide §3a |
+| `src/edp_b6_solvers/fenicsx.py`, `fenicsx_solve.py` | FEniCSx | Custom physics | plan Phase 5 task 3 | **Built and wired** (2026-11-30, OD-75): linear static only; block 6 selects it with `params["solver"] = "fenicsx"`. LGPL: separate process; its environment holds a proprietary Intel MPI runtime (licence decision open, OD-75); setup guide §3a |
 | `ansys_import/` | Ansys result import | Import results from Ansys runs | deck slides 27, 65, 90 | Not started. Needs an Ansys licence (deck slide 90); added by OD-3 |
 
 Not built:
@@ -97,3 +97,94 @@ Not built:
 - DoE batches inside block 6 (block 7 runs its DoE points through block 6's mesher, mesh check and connector code).
 
 Planned stack (plan §4.2): Gmsh / Netgen, CalculiX, Code_Aster, FEniCSx, meshio, PyVista. The deck also names FreeCAD FEM for CalculiX runs (deck slides 20, 65; plan-vs-deck L4).
+
+## Code_Aster connector (2026-11-30, OD-74)
+
+`src/edp_b6_solvers/code_aster.py` solves the problem `calculix.write_inp` writes, on the same block 6 mesh, with Code_Aster 18.1.17 (conda-forge `code-aster`, sequential `nompi` build). OD-3 ("all solver") and plan Phase 5 task 3 name Code_Aster. The build is GPL-3.0-only AND CECILL-C AND Apache-2.0 AND LGPL-3.0-only, so it runs only as a separate process, through its own entry point `run_aster` and an `.export` job file; nothing in the workspace imports `code_aster`. It is found through `EDP_CODE_ASTER` (the conda environment folder), else `tools/conda-aster` (setup guide §3a). Without it, `run_code_aster` raises `SolverUnavailableError` and the Code_Aster benchmark is skipped; the unit tests use a fake runner and always run.
+
+Call style, like `run_ccx(write_inp(mesh, E, nu, fixed, loads), mesh, timeout)`:
+
+```python
+code_aster.run_code_aster(code_aster.write_study(mesh, E, nu, fixed, loads), mesh, timeout)  # -> calculix.Results
+```
+
+| Item | What the connector does | Status |
+|---|---|---|
+| Mesh | Code_Aster's text mesh format (`LIRE_MAILLAGE(FORMAT="ASTER")`), cells `TETRA10`. Code_Aster orients a tetrahedron the other way round from CalculiX, so corners 2 and 3 swap and the mid-edge nodes follow their edges: `TETRA10_ORDER = [0, 2, 1, 3, 6, 5, 4, 7, 9, 8]` | Tested without Code_Aster (`test_tetra10_is_reordered_with_each_mid_node_on_its_edge`) and by the benchmark |
+| Model | `MODELISATION="3D"`, isotropic linear elastic (`DEFI_MATERIAU/ELAS`, E and nu from the material card) | Same model as CalculiX |
+| Supports, loads | Fixed nodes: `DDL_IMPO` DX = DY = DZ = 0. Loads: `FORCE_NODALE`, one node group per distinct force vector (block 6 loads are equal forces, so one group) | Same as `*BOUNDARY` and `*CLOAD` |
+| Analysis, linear solver | `MECA_STATIQUE`, MUMPS direct solver | Starting value (OD-74) |
+| Stress | `CALC_CHAMP` `SIGM_ELGA` and `SIEQ_ELGA`; von Mises (`VMIS`) at Code_Aster's integration points of `TETRA10`, which are 5 per element (measured), not CalculiX's 4; the peak is the largest of them. `max_point` is the peak element's corner centroid, as `run_ccx` | Element default kept (OD-74); no projection or smoothing |
+| Reading results | The study writes the `DEPL` and `SIEQ_ELGA` tables (`CREA_TABLE`) as JSON to a path the connector passes in `EDP_ASTER_OUT`. Code_Aster 18 names nodes and cells by their 1-based position in the mesh file, not by the names written there; the connector maps positions back to block 6's ids | Measured 2026-11-30 on a one-element mesh |
+| Job limits | Process timeout = block 6's `timeout_s()`; Code_Aster's own `time_limit` 60 s above it so the process timeout governs; `memory_limit` 4096 MB; 1 CPU | Starting values (OD-74) |
+
+### Solver selection (`params["solver"]`)
+
+Block 6 picks the connector from `SOLVERS` in `block.py` by `params["solver"]`: `calculix` (default, plan Phase 5 task 3), `code_aster`, `fenicsx`. Each entry names the connector module, its writer `(mesh, E, nu, fixed, loads) -> job` and its runner `(job, mesh, timeout) -> calculix.Results`, and the run-id prefix (`ccx`, `aster`, `fx`); a connector is imported only when selected. The solver name and the version the solver reports go to `SolverRun.solver` and `solver_version`, and the name to `metrics["solver"]`. An unknown name fails the run with an `UNKNOWN_SOLVER` block flag before meshing; a selected solver that is not installed fails it with `SOLVER_UNAVAILABLE`. Block 7 and the convergence study still call CalculiX directly.
+
+### Benchmark and comparison (measured 2026-11-30)
+
+| Case | CalculiX | Code_Aster | Difference |
+|---|---|---|---|
+| Cantilever 200 × 20 × 20 mm, 1 kN, Gmsh 4 / 2 mm (6,481 elements, 11,222 nodes), tip deflection; Timoshenko 0.95981 mm | 0.955375 mm (−0.46 %) | 0.955375 mm (−0.46 %) | 2e-6 % |
+| Same, peak von Mises (at the clamped end) | 157.06 MPa | 151.93 MPa | −3.3 % |
+| Demo plate 003 (580 × 290 × 15, S355JR, illustrative 100 kN, OD-56), block 6's mesh (34,893 elements, 62,584 nodes), peak displacement | 2.60543 mm | 2.60545 mm | +0.0009 % |
+| Same, peak von Mises (same element, at a fixed bore) | 986.25 MPa, margin 0.36 | 941.00 MPa, margin 0.38 | −4.6 % |
+
+AC-P5-01 is met for the Code_Aster connector on the one cantilever case (`test_code_aster_cantilever_benchmark_within_three_percent`, which also checks that the largest deflection maps back to a free-end node and the peak stress to the clamped end); a NAFEMS-style set is still missing (TBD-AC-5). Displacements agree to round-off: the same mesh, element shape functions, supports and loads give the same discrete solution. The peak stresses differ because the two codes sample the stress at different integration points of the same element (5 against 4), and on plate 003 that element touches a fixed bore, where the stress is singular and grows steeply over the element (OD-57). The −4.6 % is therefore a sampling difference at a singularity, not a disagreement between the solvers; it shows again that the fixed-bore peak, and the margin from it, depend on how the stress is read as well as on the mesh.
+
+Wall time on this shared 14-core machine, per solve: cantilever CalculiX 3.7 s, Code_Aster 20.0 s; plate 003 CalculiX 27.0 to 29.6 s, Code_Aster 30.0 to 30.1 s (whole block 6 run with meshing: 31.5 to 33.0 s and 34.3 s). About 15 s of every Code_Aster run is start-up (`run_aster`, Python and the element catalogue).
+
+Not done: only linear static; no parallel (MPI) build; no MED mesh output; the cases Code_Aster is in the plan for (those CalculiX cannot cover) are not yet defined.
+
+## FEniCSx connector (2026-11-30, OD-75)
+
+`src/edp_b6_solvers/fenicsx.py` solves the problem `calculix.write_inp` writes, on the same block 6 mesh, with DOLFINx 0.11 (conda-forge `fenics-dolfinx`). OD-3 ("all solver") and plan §4.2 block 6 name FEniCSx. DOLFINx, FFCx and UFL are LGPL-3.0-or-later, so they run only in their own process: `fenicsx_solve.py` (imports only dolfinx, basix, ufl, mpi4py, numpy, scipy, cffi and the standard library, like `gmsh_mesh.py`) in the environment `EDP_FENICSX_PYTHON` names, else `tools/conda-fenicsx` (setup guide §3a). Without it, `run_fenicsx` raises `SolverUnavailableError` and the FEniCSx tests are skipped.
+
+Call style, like `run_ccx(write_inp(mesh, E, nu, fixed, loads), mesh, timeout)`:
+
+```python
+fenicsx.run_fenicsx(fenicsx.write_job(mesh, E, nu, fixed, loads), mesh, timeout)  # -> calculix.Results
+```
+
+| Item | What the connector does | Status |
+|---|---|---|
+| Mesh | The C3D10 mesh as a P2 geometry. Mid-edge nodes are reordered from CalculiX order (edges 1-2, 2-3, 3-1, 1-4, 2-4, 3-4) to Basix order (edges 2-3, 1-3, 1-2, 0-3, 0-2, 0-1): `CCX_TO_DOLFINX = [0, 1, 2, 3, 9, 8, 5, 7, 6, 4]`. The solver process checks that every displacement node lands on its mesh node | Tested without FEniCSx (`test_c3d10_nodes_map_to_dolfinx_p2_order`) and against the installed Basix |
+| Space | Vector P2 Lagrange: the same nodes as the C3D10 mesh | |
+| Material, supports, loads | Isotropic linear elasticity (E, nu from the material card); fixed nodes clamped in x, y, z; loads added as nodal forces to the right-hand side, as CalculiX's `*CLOAD` | Same model as CalculiX |
+| Stiffness quadrature | Degree 2 (4 points), the rule CalculiX uses for C3D10 | Starting value (OD-75) |
+| Stress | Von Mises at the same 4 points in every element; the peak is the largest of them, as block 6 reads CalculiX's integration-point stresses. `max_point` is the peak element's corner centroid (as `run_ccx`); the integration point itself is in `extra["max_quadrature_point"]`. No projection or smoothing | Starting value (OD-75) |
+| Linear solver | SciPy direct sparse LU (SuperLU); Jacobi-preconditioned CG to 1e-10 only if the LU runs out of memory. The conda-forge win-64 DOLFINx 0.11 has no PETSc | Starting value (OD-75) |
+| Windows specifics | FFCx compiles each form at run time; with no Visual C++ the solver process uses the environment's MinGW-w64 GCC (`-std=c17`, and `__STDC_NO_COMPLEX__` so the kernel structs match the Visual C++ build of DOLFINx). Intel MPI runs one process with `FI_PROVIDER=tcp` | |
+
+### Benchmark and comparison (measured 2026-11-30)
+
+| Case | CalculiX | FEniCSx | Difference |
+|---|---|---|---|
+| Cantilever 200 × 20 × 20 mm, 1 kN, Gmsh 4 / 2 mm (6,481 elements, 33,666 dof), tip deflection; Timoshenko 0.95981 mm | 0.955375 mm (−0.46 %) | 0.955375 mm (−0.46 %) | 2e-6 % |
+| Same, peak von Mises | 157.06 MPa, element 9018 | 157.06 MPa, element 9018 | < 1e-5 % |
+| Demo plate 003 (580 × 290 × 15, S355JR, illustrative 100 kN, OD-56), block 6's mesh (34,893 elements, 62,584 nodes, 187,752 dof), peak von Mises | 986.25 MPa, margin 0.36, element 50472 | 986.25 MPa, margin 0.36, element 50472 | −9e-6 % |
+| Same, peak displacement | 2.6054 mm, node 33779 | 2.6054 mm, node 33779 | 1e-6 % |
+
+AC-P5-01 is met for the FEniCSx connector on the one cantilever case (`test_fenicsx_cantilever_benchmark_within_three_percent`), the same single case as CalculiX; a NAFEMS-style set is still missing (TBD-AC-5). The two connectors agree to round-off because they solve the same discrete problem (same mesh, element, 4-point rule, supports and nodal loads); the agreement checks the connector, not the model. In particular it says nothing new about the fixed-bore peak on plate 003, which stays mesh-dependent (OD-57): a second solver on the same mesh reproduces the same singular value.
+
+Wall time on this shared 14-core machine, per solve: cantilever CalculiX 2.6 s, FEniCSx 10.5 s (2.3 s imports, about 3 s compiling forms, 2.1 s LU); plate 003 CalculiX 23.1 s, FEniCSx 48.9 s (37.3 s SuperLU). The forms are compiled into the run's temporary folder, so every run compiles again.
+
+Block 6 selects FEniCSx with `params["solver"] = "fenicsx"` (see "Solver selection").
+
+Not done: no parallel (MPI) runs; no physics beyond linear elasticity; the licence decision on the environment's Intel MPI runtime (`impi_rt`, Intel Simplified Software License, proprietary) and GCC (GPL-3.0 with the runtime exception) (OD-75).
+
+## FMEA input (2026-11-30, OD-76)
+
+Plan §2.1 lists FMEA sheets among the input types (I4); acceptance-criteria.md §6 has block 6 take "FMEA sheets parsed for failure modes". Neither plan nor deck gives a format or a mapping, so everything here is a starting value (OD-76). `src/edp_b6_solvers/fmea.py` reads the pack's `fmea.csv` (`domain_packs/<pack>/fmea.csv`); a pack without one runs as before.
+
+| Item | What block 6 does |
+|---|---|
+| Format | CSV only (openpyxl is not a dependency; an XLSX file is refused with a message). Columns item, failure_mode, effect, cause, severity, occurrence, detection, rpn, recommended_action, load_case_id, quantity, plus id and illustrative |
+| Ratings | Severity, occurrence and detection positive integers when given, may be empty; RPN must equal S × O × D, or is computed when empty; the scale is not checked |
+| Locators | Each row: the file's SHA-256 as `file_id`, `row N` as handle (the header is row 1) |
+| Mapping | A mode is checked when block 6 produced a margin for its `load_case_id` and `quantity` |
+| Flags | `FMEA_MODE_NOT_CHECKED` (info, on the row) when no margin covers the mode; `FMEA_LOAD_CASE_UNKNOWN` (review) when the load case is not in the pack; `ILLUSTRATIVE_FMEA` (info) for an illustrative sheet; `FMEA_INVALID` (block) when the sheet does not parse |
+| Record | `metrics["fmea"]`: per mode its id, row, failure mode, load case, quantity, status (`checked`, `not_checked`, `unknown_load_case`), the margins and whether it is illustrative |
+
+The construction sheet holds two illustrative modes under the uplift case: BP-FM-01, plate yields (stress, checked by block 6's margin), and BP-FM-02, excessive deflection (displacement, not checked: the pack has no displacement limit). Severity, occurrence, detection and RPN are empty. Open (OD-76): owner and signer of the sheet, the rating scale, XLSX, one mode mapped to several checks, and whether block 8 lists FMEA coverage in the report.

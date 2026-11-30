@@ -21,6 +21,7 @@ New ADRs start from [0000-template.md](0000-template.md).
 | [0010](0010-domain-packs-and-pass-through.md) | Domain packs, and pass-through for domain blocks | Proposed | 2026-11-26 | OD-55, OD-56, OD-60, OD-68 |
 | [0011](0011-pdf-reports-with-typst.md) | PDF reports with Typst | Proposed | 2026-11-27 | OD-2, OD-21, OD-29, OD-40, OD-61, OD-71, OD-72 |
 | [0012](0012-mcp-wrappers.md) | MCP wrappers for the blocks: one tool per block, stdio only | Proposed | 2026-11-27 | OD-21, OD-39, OD-64, OD-69 |
+| [0013](0013-gateway-redaction-and-benchmark.md) | Gateway guardrails: Presidio redaction for client data, a deterministic nightly benchmark; NeMo Guardrails and Langfuse deferred | Proposed | 2026-11-30 | OD-21, OD-31, OD-39, OD-43, OD-50, OD-51, OD-66, OD-78 |
 
 ## Reserved numbers
 

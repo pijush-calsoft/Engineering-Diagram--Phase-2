@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { CadScript, Envelopes, Margins, Report, RunView, SolverRuns } from "../types";
+import type {
+  CadScript,
+  Envelopes,
+  Margins,
+  Report,
+  RunView,
+  SignedRecord,
+  SignedVerification,
+  SolverRuns,
+} from "../types";
 import { EnvelopeView } from "./Envelope";
 import { ScriptView } from "./Script";
 
@@ -53,6 +62,22 @@ export function Results({ runId, view, results, previous, onRerun, onReview, sel
   const [draft, setDraft] = useState("");
   const [signer, setSigner] = useState("");
   useEffect(() => setDraft(thickness ? String(thickness.value) : ""), [thickness?.value]);
+  // The locked signed copy and a fresh check of its hashes, once the Catalogue lists it.
+  const signedRun = runId && view?.artifacts.some((a) => a.kind === "signed_manifest") ? runId : null;
+  const [signed, setSigned] = useState<{ record: SignedRecord; check: SignedVerification } | null>(null);
+  const [signedError, setSignedError] = useState<string | null>(null);
+  useEffect(() => {
+    setSigned(null);
+    setSignedError(null);
+    if (!signedRun) return;
+    let live = true;
+    Promise.all([api.signed(signedRun), api.signedVerify(signedRun)])
+      .then(([record, check]) => live && setSigned({ record, check }))
+      .catch((e: Error) => live && setSignedError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [signedRun]);
 
   if (!runId || !view) return <p className="quiet results">Run a construction sample to see the model, margin and report.</p>;
   const byBlock = Object.fromEntries(view.status.results.map((r) => [r.block, r]));
@@ -338,6 +363,31 @@ export function Results({ runId, view, results, previous, onRerun, onReview, sel
             </p>
             {awaitingSignOff && <p className="quiet small">Sign-off is at the top of this panel.</p>}
             {signedOff && <p className="signed">Signed off. The run is complete.</p>}
+            {signed && (
+              <div className={`signed-copy ${signed.check.intact ? "is-ok" : "is-low"}`}>
+                <p>
+                  <strong>Signed copy (locked).</strong> {signed.record.manifest.status_line}
+                </p>
+                <p className="small">
+                  Manifest SHA-256 <code title={signed.record.manifest_sha256}>{signed.record.manifest_sha256.slice(0, 16)}</code>
+                  {" · "}
+                  {signed.check.intact
+                    ? `all ${signed.check.checks.length} hashes match`
+                    : `changed since sign-off: ${signed.check.problems.join("; ")}`}
+                </p>
+                {signed.check.intact && (
+                  <p className="report-downloads">
+                    <a className="button-link" href={api.signedPdfUrl(runId)} download>
+                      Download the signed copy (PDF)
+                    </a>
+                    <a className="button-link" href={api.signedDocxUrl(runId)} download>
+                      Download the signed copy (DOCX)
+                    </a>
+                  </p>
+                )}
+              </div>
+            )}
+            {signedError && <p className="quiet small">Signed copy not shown: {signedError}</p>}
           </>
         )}
       </section>

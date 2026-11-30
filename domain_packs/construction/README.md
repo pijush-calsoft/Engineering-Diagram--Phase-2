@@ -6,6 +6,7 @@ A domain pack carries what is specific to one component family: glossary, drawin
 |---|---|---|---|
 | `materials.json` | Steel grades S275JR, S355JR, S355J2: E, nu, minimum yield by thickness, gamma_M0 | EN 10025-2; EN 1993-1-1 sections 3.2.6 and 6.1 | Standard values |
 | `load_cases.json` | One uplift case for a base plate under an HEA 200 column | Footprint from EN 10365 nominal sizes; the 100 kN load is **illustrative only** | Replace with project loads (OD-56) |
+| `fmea.csv` | Two failure modes of the base plate under the uplift case, each linked to a load case and a check quantity (stress: checked by block 6's margin; displacement: no margin, so reported as not checked). Parsed by `edp_b6_solvers.fmea` | None: written for the pack's own load case; severity, occurrence, detection and RPN are left empty | **Illustrative only** (`illustrative` column); format and ownership open (OD-76) |
 | `doe.json` | Block 7 settings: thickness range (0.8 to 2.0 times the run's thickness, clipped to the material's thickest yield band), 6 training and 3 hold-out points, seed, spot checks, curve points, sensitivity load range, solver concurrency | None: neither the plan nor the deck gives them | **Starting values, not plan values** (OD-65) |
 
 Used by:
