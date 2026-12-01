@@ -49,3 +49,44 @@ def test_api(tmp_path):
     assert len(client.get("/runs/r1/artifacts").json()) == 1
     with pytest.raises(KeyError):
         cat.get("nope")
+
+
+def test_catalogue_one_connection_serves_writer_and_reader_threads(tmp_path):
+    # One Catalogue shared by a writer thread and reader threads (as the console shares it between its
+    # pipeline and request threads). Without the catalogue's lock the shared SQLite connection raised
+    # sqlite3.InterfaceError and returned rows of another query (console e2e tests, 2026-11-27).
+    import threading
+
+    cat = Catalogue(tmp_path / "cat.sqlite")
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def write() -> None:
+        try:
+            for i in range(60):
+                cat.register("r1", "b1_parser", "0.1", art(f"H{i}", f"K{i}", file_id=f"f{i}"))
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+        finally:
+            done.set()
+
+    def read() -> None:
+        try:
+            for _ in range(2000):  # bounded: a starved writer must not hang the test
+                for rec in cat.by_run("r1"):
+                    hs = [s.handle for s in rec.artifact.sources]
+                    assert len(hs) == 2 and hs[0][1:] == hs[1][1:], hs  # this record's own locators
+                    assert [r.id for r in cat.derived_from(rec.artifact.sources[0].file_id)] == [rec.id]
+                if done.is_set():
+                    return
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write)] + [threading.Thread(target=read) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not any(t.is_alive() for t in threads)
+    assert not errors, errors[:3]
+    assert len(cat.by_run("r1")) == 60

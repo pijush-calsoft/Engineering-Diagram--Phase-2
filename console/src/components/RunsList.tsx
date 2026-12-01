@@ -1,6 +1,7 @@
 import type { RunSummary } from "../types";
 
-// Files and runs of this console session (plan Phase 6 console: "files"), newest first.
+// Files and runs on this console's data folder (plan Phase 6 console: "files"), newest first.
+// The server keeps them across restarts; a run stopped mid-block by a restart shows as Stopped.
 
 const KIND_TEXT: Record<string, string> = {
   dxf: "DXF",
@@ -31,7 +32,7 @@ type Props = { runs: RunSummary[]; current: string | null; onOpen: (id: string) 
 
 export function RunsList({ runs, current, onOpen }: Props) {
   return (
-    <aside className="runs" aria-label="Runs in this session">
+    <aside className="runs" aria-label="Runs">
       <h2>Runs</h2>
       {runs.length === 0 ? (
         <p className="quiet">Runs you start appear here.</p>
@@ -49,6 +50,11 @@ export function RunsList({ runs, current, onOpen }: Props) {
                   <span className="run-kind">{KIND_TEXT[r.kind] ?? r.kind}</span>
                   <span>{r.running ? "Running" : STATE_TEXT[r.state] ?? r.state}</span>
                   <span>{age(r.started)}</span>
+                  {Object.entries(r.overrides ?? {}).map(([name, v]) => (
+                    <span key={name} className="run-change">
+                      {name} {v} mm
+                    </span>
+                  ))}
                 </span>
                 {r.data_class === "client" && <span className="run-client">client data</span>}
               </button>

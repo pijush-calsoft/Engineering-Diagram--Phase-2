@@ -1,24 +1,45 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, watchRun } from "./api";
+import { Audit } from "./components/Audit";
 import { Chat } from "./components/Chat";
 import { Inspector, type Selection } from "./components/Inspector";
 import { Pipeline } from "./components/Pipeline";
+import { type DesignResults, Results } from "./components/Results";
+import { ReviewQueue } from "./components/ReviewQueue";
 import { RunsList } from "./components/RunsList";
 import { type Scan, Workspace } from "./components/Workspace";
 import { sheetBox } from "./geometry";
 import type {
   BlockInfo,
   BlockState,
+  CadScript,
   ChatStatus,
   DesignGraph,
+  Envelopes,
   Flag,
   Geometry,
+  Margins,
+  QueueItem,
+  Report,
   RunEvent,
   RunSummary,
   RunView,
   SimilarParts,
+  SolverRuns,
   Spend,
 } from "./types";
+
+// Stable empty values: the 3D viewer rebuilds its scene when its props change.
+const NO_SOLIDS: never[] = [];
+const NOTHING_TRACED = new Set<string>();
+const NO_RESULTS: DesignResults = { script: null, margins: null, solverRuns: null, envelope: null, report: null };
+const RESULT_KINDS: Record<string, keyof DesignResults> = {
+  cad_script: "script",
+  margins: "margins",
+  solver_runs: "solverRuns",
+  envelope: "envelope",
+  report: "report",
+};
 
 // three.js is large: load the 3D viewer only when a 3D model is opened.
 const Viewer3D = lazy(() => import("./components/Viewer3D").then((m) => ({ default: m.Viewer3D })));
@@ -57,7 +78,12 @@ export function App() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"read" | "ask">("read");
+  const [tab, setTab] = useState<"read" | "check" | "ask" | "audit">("read");
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [results, setResults] = useState<DesignResults>(NO_RESULTS);
+  const [previous, setPrevious] = useState<{ runId: string; margin: number; thickness: number | null } | null>(null);
+  const [surface, setSurface] = useState<"drawing" | "model">("drawing");
   const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
   const loaded = useRef<Set<string>>(new Set());
@@ -66,6 +92,7 @@ export function App() {
 
   const refreshRuns = useCallback(() => {
     api.runs().then(setRuns).catch(() => undefined);
+    api.reviewQueue().then(setQueue).catch(() => undefined);
   }, []);
   const refreshSpend = useCallback(() => {
     api.usage().then(setSpend).catch(() => undefined);
@@ -90,6 +117,18 @@ export function App() {
   const refresh = useCallback(async (id: string) => {
     const v = await api.run(id);
     setView(v);
+    // The strip follows the run's stored results, so a run opened later (or after a server
+    // restart, when no events are replayed) shows where it got to. Only the last result can
+    // still be waiting: approving a review emits no block event.
+    const results = v.status.results;
+    const stored = Object.fromEntries(
+      results.map((r, i): [string, BlockState] => {
+        if (r.status === "failed") return [r.block, "failed"];
+        const waiting = r.status === "needs_review" && i === results.length - 1 && v.status.state === "awaiting_review";
+        return [r.block, waiting ? "review" : "done"];
+      }),
+    );
+    setStates((prev) => ({ ...prev, ...stored }));
     if (v.upload?.kind === "image" && !loaded.current.has("scan")) {
       loaded.current.add("scan");
       const url = api.sourceUrl(id);
@@ -108,6 +147,23 @@ export function App() {
       } else if (a.kind === "similar_parts" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setSimilar(await api.artifact<SimilarParts>(a.uri));
+      } else if (a.kind in RESULT_KINDS && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        const doc = await api.artifact<CadScript | Margins | SolverRuns | Envelopes | Report>(a.uri);
+        setResults((r) => ({ ...r, [RESULT_KINDS[a.kind]]: doc }) as DesignResults);
+        if (a.kind === "cad_script") setTab("check"); // a model is on its way: show the design check
+      }
+    }
+    // The run this one changed: its margin, to compare against.
+    if (v.parent && !loaded.current.has("parent")) {
+      loaded.current.add("parent");
+      const pv = await api.run(v.parent);
+      const uri = (kind: string) => pv.artifacts.find((a) => a.kind === kind && a.uri.startsWith("fabric://"))?.uri;
+      const [m, s] = [uri("margins"), uri("cad_script")];
+      if (m) {
+        const margin = (await api.artifact<Margins>(m)).margins[0]?.margin;
+        const t = s ? (await api.artifact<CadScript>(s)).parameters.find((p) => p.name === "thickness") : undefined;
+        if (margin !== undefined) setPrevious({ runId: v.parent, margin, thickness: t ? Number(t.value) : null });
       }
     }
   }, []);
@@ -143,6 +199,9 @@ export function App() {
     setSimilar(null);
     setScan(null);
     setSelection(null);
+    setResults(NO_RESULTS);
+    setPrevious(null);
+    setSurface("drawing");
     loaded.current = new Set();
   };
 
@@ -177,11 +236,37 @@ export function App() {
     }
   };
 
+  const rerun = (overrides: Record<string, number>) => {
+    if (runId) begin(() => api.rerun(runId, overrides));
+  };
+
   const review = async (decision: "approve" | "reject", reviewer: string) => {
     if (!runId) return;
     try {
-      await api.review(runId, decision, reviewer);
+      await api.review(runId, decision, reviewer, view?.status.results.at(-1)?.block);
       follow(runId);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  // Selecting an item in the design check or the audit trail highlights its source on the drawing
+  // (AC-P6-06), so the drawing comes back if the generated model was showing.
+  const trace = useCallback(
+    (key: string, handles: Set<string>) => {
+      setSurface("drawing");
+      cite(key, handles);
+    },
+    [cite],
+  );
+
+  // Continue a run that stopped mid-block from its last checkpoint (POST /api/runs/{id}/resume).
+  const resume = async (id: string) => {
+    try {
+      await api.resume(id);
+      setQueueOpen(false);
+      open(id);
+      refreshRuns();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -228,6 +313,10 @@ export function App() {
   const tb = geometry?.title_block ?? {};
   const runState = view ? (view.running ? "Running" : RUN_STATE_TEXT[view.status.state]) : runId ? "Starting" : "";
   const solids = geometry?.solids ?? [];
+  const hasModel = !!view?.artifacts.some((a) => a.block === "b5_opencad" && a.kind === "step" && a.uri.startsWith("fabric://"));
+  const peak = useMemo(() => results.solverRuns?.runs[0]?.max_point_mm ?? null, [results.solverRuns]);
+  const stoppedRuns = useMemo(() => runs.filter((r) => r.state === "stopped" && !r.running), [runs]);
+  const waiting = queue.length + stoppedRuns.length;
 
   const titleBlock = (
     <table className="title-block" aria-label="Title block">
@@ -324,6 +413,17 @@ export function App() {
               e.target.value = "";
             }}
           />
+          <button
+            className="secondary queue-toggle"
+            aria-expanded={queueOpen}
+            aria-controls="review-queue"
+            onClick={() => {
+              if (!queueOpen) refreshRuns();
+              setQueueOpen((o) => !o);
+            }}
+          >
+            Review queue <span className={waiting ? "queue-count is-waiting" : "queue-count"}>{waiting}</span>
+          </button>
           {spend && chatStatus?.available && (
             <span className="spend" title="Model calls logged by the Model Gateway">
               Model spend {money(spend.spent_usd)}
@@ -332,41 +432,86 @@ export function App() {
         </div>
       </header>
 
+      {queueOpen && (
+        <ReviewQueue
+          items={queue}
+          stopped={stoppedRuns}
+          current={runId}
+          onOpen={(id) => {
+            setQueueOpen(false);
+            open(id);
+          }}
+          onResume={resume}
+        />
+      )}
+
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
 
+      {runId && view?.status.state === "stopped" && !view.running && (
+        <div className="stopped-note" role="status">
+          <p>
+            This run stopped before it finished{view.status.error ? `: ${view.status.error}` : ""}. Its completed blocks are
+            kept.
+          </p>
+          <button onClick={() => resume(runId)}>Resume</button>
+        </div>
+      )}
+
       <Pipeline blocks={blocks} states={states} flags={flagCounts} />
 
       <main className="workspace">
         <RunsList runs={runs} current={runId} onOpen={open} />
-        {solids.length > 0 && runId ? (
-          <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
-            <Viewer3D runId={runId} solids={solids} traced={selection?.handles ?? new Set()} units={geometry?.units ?? null} />
-          </Suspense>
-        ) : (
-          <Workspace
-            geometry={geometry}
-            graph={graph}
-            box={box}
-            scan={scan}
-            traced={selection?.handles ?? new Set()}
-            flagged={flagged}
-            selectedKey={selection?.key ?? null}
-            onSelect={cite}
-            titleBlock={titleBlock}
-            empty={empty}
-          />
-        )}
+        <div className="middle">
+          {hasModel && runId && (
+            <div className="surface-switch" role="toolbar" aria-label="Show">
+              <button className="layer" aria-pressed={surface === "drawing"} onClick={() => setSurface("drawing")}>
+                Drawing
+              </button>
+              <button className="layer" aria-pressed={surface === "model"} onClick={() => setSurface("model")}>
+                Generated model
+              </button>
+            </div>
+          )}
+          {hasModel && runId && surface === "model" ? (
+            <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
+              <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" peak={peak} />
+            </Suspense>
+          ) : solids.length > 0 && runId ? (
+            <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
+              <Viewer3D runId={runId} solids={solids} traced={selection?.handles ?? new Set()} units={geometry?.units ?? null} />
+            </Suspense>
+          ) : (
+            <Workspace
+              geometry={geometry}
+              graph={graph}
+              box={box}
+              scan={scan}
+              traced={selection?.handles ?? new Set()}
+              flagged={flagged}
+              selectedKey={selection?.key ?? null}
+              onSelect={cite}
+              titleBlock={titleBlock}
+              empty={empty}
+            />
+          )}
+        </div>
         <div className="side">
           <div className="tabs" role="tablist" aria-label="Right panel">
             <button role="tab" id="tab-read" aria-selected={tab === "read"} aria-controls="panel-read" onClick={() => setTab("read")}>
               Read from the drawing
             </button>
+            <button role="tab" id="tab-check" aria-selected={tab === "check"} aria-controls="panel-check" onClick={() => setTab("check")}>
+              Design check
+            </button>
             <button role="tab" id="tab-ask" aria-selected={tab === "ask"} aria-controls="panel-ask" onClick={() => setTab("ask")}>
               Ask about it
+            </button>
+            <button role="tab" id="tab-audit" aria-selected={tab === "audit"} aria-controls="panel-audit" onClick={() => setTab("audit")}>
+              Audit trail
             </button>
           </div>
           <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={tab !== "read"} className="panel">
@@ -383,6 +528,18 @@ export function App() {
               onReview={review}
             />
           </div>
+          <div role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={tab !== "check"} className="panel">
+            <Results
+              runId={runId}
+              view={view}
+              results={results}
+              previous={previous}
+              onRerun={rerun}
+              onReview={review}
+              selectedKey={selection?.key ?? null}
+              onTrace={trace}
+            />
+          </div>
           <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" hidden={tab !== "ask"} className="panel">
             <Chat
               runId={runId}
@@ -392,6 +549,9 @@ export function App() {
               onCite={cite}
               onAnswered={refreshSpend}
             />
+          </div>
+          <div role="tabpanel" id="panel-audit" aria-labelledby="tab-audit" hidden={tab !== "audit"} className="panel">
+            <Audit runId={runId} view={view} active={tab === "audit"} selectedKey={selection?.key ?? null} onTrace={trace} />
           </div>
         </div>
       </main>

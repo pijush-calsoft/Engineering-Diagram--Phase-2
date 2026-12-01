@@ -1,0 +1,23 @@
+{
+  "pack": "sheet_metal",
+  "schema_version": "0.1.0",
+  "source": "S235JR: EN 10025-2 (minimum yield strength by nominal thickness) and EN 1993-1-1 section 3.2.6 (E, nu) and section 6.1 (recommended gamma_M0), as in the construction pack. Standard values, not project values. The other grades are the ones the synthetic bracket drawings name; their values are not filled in yet (OD-68).",
+  "gamma_M0": 1.0,
+  "materials": [
+    {
+      "grade": "S235JR",
+      "standard": "EN 10025-2",
+      "E_MPa": 210000,
+      "nu": 0.3,
+      "yield_by_thickness": [
+        {"max_thickness_mm": 16, "fy_MPa": 235},
+        {"max_thickness_mm": 40, "fy_MPa": 225}
+      ]
+    },
+    {"grade": "1.4301", "standard": null, "E_MPa": null, "nu": null, "yield_by_thickness": [], "status": "values not filled (OD-68)"},
+    {"grade": "EN AW-5754", "standard": null, "E_MPa": null, "nu": null, "yield_by_thickness": [], "status": "values not filled (OD-68)"},
+    {"grade": "ASTM A36", "standard": null, "E_MPa": null, "nu": null, "yield_by_thickness": [], "status": "values not filled (OD-68)"},
+    {"grade": "AL 6061-T6", "standard": null, "E_MPa": null, "nu": null, "yield_by_thickness": [], "status": "values not filled (OD-68)"},
+    {"grade": "AISI 304", "standard": null, "E_MPa": null, "nu": null, "yield_by_thickness": [], "status": "values not filled (OD-68)"}
+  ]
+}

@@ -15,6 +15,8 @@ Evaluation is a cross-cutting track that starts in Phase 0 and never stops (plan
 | `src/edp_eval/suites/knowledge_graph.py` | Knowledge Graph suite on the family set: similar-part recall@3, corroboration outcomes | plan §7, Phase 3 exit criteria |
 | `src/edp_eval/suites/parser_scan.py` | Scan suite: the four Phase 2 metrics on synthetic scans, read live through the Model Gateway (`--limit` caps cost) | plan §7 Parser row, Phase 2 exit criteria (scans column) |
 | `src/edp_eval/suites/models.py` | 3D suite: STEP holes, bounding box and volume; STL watertightness and opening hint. Reports only | plan Phase 2; no 3D targets in the plan (TBD-AC-1) |
+| `src/edp_eval/suites/generation.py` | Generation suite: blocks 1 and 2 directly, blocks 4 and 5 as plug-ins with the family's domain pack; scores AC-P4-01 to 05, plus parameter values against the label truth and locators traced to the right dimension (`--family bracket` for sheet-metal brackets) | plan Phase 4 exit criteria, acceptance-criteria.md §5; OD-68 |
+| `src/edp_eval/suites/mesh_convergence.py` | Mesh convergence of block 6 on construction drawings (through blocks 1, 2, 4 and 5): per-level peak, displacement, stress away from the fixed bores, observed order, Richardson extrapolation, GCI; fixed-bore singularity flag. Reports only | plan §7 Solvers (tracked, no target); OD-57 |
 | `src/edp_eval/synth/` | Synthetic DXF drawings with exact labels, ISO and ASME profiles | OD-7, OD-1 (owner answers 2026-11-24) |
 | `tests/` | Unit tests with hand-computed values | plan §4.3 Testing (pytest) |
 
@@ -36,7 +38,7 @@ Golden data lives in the Data Fabric, not in the repo (plan Appendix A: "golden/
 | Loader from the label export to the metric inputs | Pending. Label export format: not specified in plan or deck; TBD in Phase 0 | Open item below |
 | Fast subset on every pull request | Pending (unit tests only for now) | plan §7 |
 | Full golden-set suite nightly, gating releases | Pending | plan §7 |
-| Metrics for Interpretation/KG, Generation, Solvers, Surrogate, Reports, Orchestrator, Gateway | Pending, in their phases | plan §7 table |
+| Metrics for Interpretation/KG, Generation, Solvers, Surrogate, Reports, Orchestrator, Gateway | Interpretation and KG suites built (Phase 3); Generation suite built (2026-11-26); Solvers mesh convergence built, reports only (2026-11-27). Surrogate hold-out error is computed inside block 7 per run, not as a suite. Reports, Orchestrator and Gateway pending | plan §7 table |
 
 ## Synthetic golden set (OD-7)
 
@@ -59,6 +61,14 @@ uv run python -m edp_eval.synth --out eval/golden/data/synthetic --count 80 --se
 ```
 
 `--uri-prefix` is where the files will live once the Data Fabric exists (Phase 1); the bucket name is a placeholder until then. The same seed and count always give the same set.
+
+### Construction set (OD-55)
+
+Steel column base plates, drawn with the same writer as the `plate` family, ISO profile only (`edp_eval.synth.construction`). Anchor-bolt clearance holes M16 to M30 follow EN 1090-2 (bolt + 2 mm up to M24, + 3 mm from M27). Edge distance ≥ 1.2 d0 and spacing ≥ 2.2 d0 follow EN 1993-1-8; the sampler rejects draws that break them. Grades are S275JR, S355JR and S355J2. Sizes, thicknesses and insets are generator settings. Labels use family `base_plate` and ids `con-iso-base_plate-NNN`.
+
+```
+uv run python -m edp_eval.synth --out eval/golden/data/construction --construction 24 --seed 2026 --uri-prefix s3://edp-fabric/golden/construction
+```
 
 ## Using the code
 

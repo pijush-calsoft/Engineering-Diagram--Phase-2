@@ -22,6 +22,8 @@ export default defineConfig({
   webServer: {
     cwd: "..",
     command: [
+      // The console keeps its runs across restarts (console_runs.jsonl): start each test run empty.
+      `node -e "require('fs').rmSync('${DATA}/console', { recursive: true, force: true })"`,
       `uv run python -m edp_eval.synth --out ${DATA}/golden --count 2 --seed 7 --uri-prefix s3://edp-fabric/e2e`,
       `uv run python -m edp_eval.synth --out ${DATA}/models --models 1 --seed 3 --uri-prefix s3://edp-fabric/e2e`,
       `uv run python -m edp_orchestrator.server --data-dir ${DATA}/console --golden ${DATA}/golden ${DATA}/models --port ${PORT}`,

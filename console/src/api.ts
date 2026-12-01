@@ -1,4 +1,17 @@
-import type { BlockInfo, ChatStatus, CitedAnswer, Mesh, RunEvent, RunSummary, RunView, Spend } from "./types";
+import type {
+  BlockInfo,
+  ChatStatus,
+  CitedAnswer,
+  LineageRecord,
+  Mesh,
+  QueueItem,
+  RunEvent,
+  RunSummary,
+  RunView,
+  SignedRecord,
+  SignedVerification,
+  Spend,
+} from "./types";
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -23,11 +36,13 @@ export const api = {
   },
   run: (id: string) => fetch(`/api/runs/${id}`).then((r) => json<RunView>(r)),
   artifact: <T>(uri: string) => fetch(`/api/artifact?uri=${encodeURIComponent(uri)}`).then((r) => json<T>(r)),
-  review: (id: string, decision: "approve" | "reject", reviewer: string) =>
+  // `block` is the review stop the reviewer was shown: the server refuses a decision for a stop the run
+  // has already left (a second click or a queued request), so it cannot sign off the next stop.
+  review: (id: string, decision: "approve" | "reject", reviewer: string, block?: string) =>
     fetch(`/api/runs/${id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, reviewer }),
+      body: JSON.stringify({ decision, reviewer, block }),
     }).then((r) => json<unknown>(r)),
   chatStatus: () => fetch("/api/chat").then((r) => json<ChatStatus>(r)),
   chat: (id: string, question: string, history: { question: string; answer: string }[], signal?: AbortSignal) =>
@@ -40,6 +55,25 @@ export const api = {
   usage: () => fetch("/api/usage").then((r) => json<Spend>(r)),
   runs: () => fetch("/api/runs").then((r) => json<RunSummary[]>(r)),
   mesh: (id: string) => fetch(`/api/runs/${id}/mesh`).then((r) => json<Mesh>(r)),
+  model: (id: string) => fetch(`/api/runs/${id}/model`).then((r) => json<Mesh>(r)),
+  rerun: (id: string, overrides: Record<string, number>) =>
+    fetch(`/api/runs/${id}/rerun`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ overrides }),
+    }).then((r) => json<{ run_id: string }>(r)),
+  reportUrl: (id: string) => `/api/runs/${id}/report.docx`,
+  reportPdfUrl: (id: string) => `/api/runs/${id}/report.pdf`,
+  // The locked signed copy, written once when block 8's sign-off is approved (404 before).
+  signed: (id: string) => fetch(`/api/runs/${id}/signed`).then((r) => json<SignedRecord>(r)),
+  signedVerify: (id: string) => fetch(`/api/runs/${id}/signed/verify`).then((r) => json<SignedVerification>(r)),
+  signedDocxUrl: (id: string) => `/api/runs/${id}/signed.docx`,
+  signedPdfUrl: (id: string) => `/api/runs/${id}/signed.pdf`,
+  lineage: (id: string) => fetch(`/api/runs/${id}/lineage`).then((r) => json<LineageRecord[]>(r)),
+  lineageJsonlUrl: (id: string) => `/api/runs/${id}/lineage.jsonl`,
+  openLineageUrl: (id: string) => `/api/runs/${id}/openlineage.json`,
+  reviewQueue: () => fetch("/api/review-queue").then((r) => json<QueueItem[]>(r)),
+  resume: (id: string) => fetch(`/api/runs/${id}/resume`, { method: "POST" }).then((r) => json<unknown>(r)),
   sourceUrl: (id: string) => `/api/runs/${id}/source`,
 };
 

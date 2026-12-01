@@ -1,0 +1,522 @@
+{
+  "$defs": {
+    "Boundary": {
+      "description": "Where the predicted margin crosses the requirement threshold, along one design variable.",
+      "properties": {
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "value_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value High"
+        },
+        "value_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Low"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "threshold"
+      ],
+      "title": "Boundary",
+      "type": "object"
+    },
+    "DesignVariable": {
+      "properties": {
+        "high": {
+          "title": "High",
+          "type": "number"
+        },
+        "low": {
+          "title": "Low",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "nominal": {
+          "title": "Nominal",
+          "type": "number"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceLocator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "low",
+        "high",
+        "nominal"
+      ],
+      "title": "DesignVariable",
+      "type": "object"
+    },
+    "DoEPoint": {
+      "properties": {
+        "inputs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "model_version": {
+          "title": "Model Version",
+          "type": "string"
+        },
+        "outputs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Outputs",
+          "type": "object"
+        },
+        "role": {
+          "enum": [
+            "train",
+            "holdout",
+            "spot_check"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
+        "solver_run_id": {
+          "title": "Solver Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs",
+        "solver_run_id",
+        "role",
+        "model_version"
+      ],
+      "title": "DoEPoint",
+      "type": "object"
+    },
+    "Envelope": {
+      "description": "One failure envelope per load case.",
+      "properties": {
+        "assumptions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "boundaries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Boundary"
+          },
+          "title": "Boundaries",
+          "type": "array"
+        },
+        "curve": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvelopePoint"
+          },
+          "title": "Curve",
+          "type": "array"
+        },
+        "doe_method": {
+          "default": "",
+          "title": "Doe Method",
+          "type": "string"
+        },
+        "illustrative_load": {
+          "default": false,
+          "title": "Illustrative Load",
+          "type": "boolean"
+        },
+        "load_case_id": {
+          "title": "Load Case Id",
+          "type": "string"
+        },
+        "load_case_row": {
+          "$ref": "#/$defs/SourceLocator"
+        },
+        "points": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DoEPoint"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "quantity": {
+          "default": "stress",
+          "title": "Quantity",
+          "type": "string"
+        },
+        "sensitivity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sensitivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "surrogate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SurrogateFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "variables": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DesignVariable"
+          },
+          "title": "Variables",
+          "type": "array"
+        }
+      },
+      "required": [
+        "load_case_id",
+        "load_case_row"
+      ],
+      "title": "Envelope",
+      "type": "object"
+    },
+    "EnvelopePoint": {
+      "properties": {
+        "capacity": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {},
+          "title": "Capacity",
+          "type": "object"
+        },
+        "inputs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "margin_high": {
+          "title": "Margin High",
+          "type": "number"
+        },
+        "margin_low": {
+          "title": "Margin Low",
+          "type": "number"
+        },
+        "predicted_margin": {
+          "title": "Predicted Margin",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inputs",
+        "predicted_margin",
+        "margin_low",
+        "margin_high"
+      ],
+      "title": "EnvelopePoint",
+      "type": "object"
+    },
+    "Sensitivity": {
+      "properties": {
+        "first_order": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "First Order",
+          "type": "object"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "output": {
+          "title": "Output",
+          "type": "string"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        },
+        "total_order": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Total Order",
+          "type": "object"
+        }
+      },
+      "required": [
+        "method",
+        "output",
+        "first_order",
+        "total_order",
+        "samples"
+      ],
+      "title": "Sensitivity",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    },
+    "SurrogateFit": {
+      "properties": {
+        "holdout_error": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdout Error"
+        },
+        "holdout_error_definition": {
+          "default": "",
+          "title": "Holdout Error Definition",
+          "type": "string"
+        },
+        "holdout_points": {
+          "title": "Holdout Points",
+          "type": "integer"
+        },
+        "interval_coverage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interval Coverage"
+        },
+        "interval_level": {
+          "default": 0.9,
+          "title": "Interval Level",
+          "type": "number"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "registry_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Registry Uri"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "train_points": {
+          "title": "Train Points",
+          "type": "integer"
+        },
+        "training_data_version": {
+          "title": "Training Data Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "train_points",
+        "holdout_points",
+        "training_data_version"
+      ],
+      "title": "SurrogateFit",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "envelopes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Envelope"
+      },
+      "title": "Envelopes",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "title": "Envelopes",
+  "type": "object"
+}

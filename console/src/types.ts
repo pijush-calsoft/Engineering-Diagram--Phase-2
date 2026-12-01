@@ -79,6 +79,53 @@ export type RunView = {
   running: boolean;
   upload: { file_id: string; dataset_id: string; commit: string; kind: string; filename: string } | null;
   artifacts: { id: string; block: string; kind: string; uri: string }[];
+  domain_pack: string | null;
+  parent: string | null;
+  overrides: Record<string, number>;
+};
+
+// Blocks 4 to 8 (cad_script, margins, solver_runs, report in edp_contracts.artifacts).
+export type ScriptParameter = { name: string; value: number | string; unit: string | null; comment: string | null; source: Locator };
+
+export type CadScript = { language: string; code: string; parameters: ScriptParameter[] };
+
+export type Margin = {
+  load_case_id: string;
+  allowable: number;
+  computed: number;
+  margin: number;
+  solver_run_id: string;
+  governing_location: Locator;
+};
+
+export type Margins = { margins: Margin[] };
+
+export type SolverRun = {
+  solver_run_id: string;
+  solver: string;
+  load_case_id: string;
+  illustrative_load: boolean;
+  material: { grade: string; fy_MPa: number; gamma_M0: number; E_MPa: number };
+  total_force_N: number;
+  max_von_mises_MPa: number;
+  max_point_mm: [number, number, number];
+  max_displacement_mm: number;
+  allowable_MPa: number;
+  seconds: number;
+};
+
+export type SolverRuns = {
+  domain_pack: string;
+  mesh: { elements: number; nodes: number; size_max_mm: number; size_min_mm: number; min_scaled_jacobian: number | null };
+  runs: SolverRun[];
+};
+
+export type ReportSection = { key: string; text: string; claim_ids: string[] };
+
+export type Report = {
+  run_id: string;
+  sections: ReportSection[];
+  claims: { id: string; value: number; unit: string | null; run_store_ref: string }[];
 };
 
 export type BlockInfo = { name: string; version: string; real: boolean };
@@ -134,6 +181,8 @@ export type RunSummary = {
   state: string;
   running: boolean;
   started: number;
+  parent: string | null;
+  overrides: Record<string, number>;
 };
 
 export type Mesh = {
@@ -141,4 +190,130 @@ export type Mesh = {
   indices: number[];
   faces: { handle: string | null; start: number; count: number }[];
   bbox: [number, number, number, number, number, number];
+};
+
+// Block 7 (edp_contracts.artifacts.envelope, schema v0.1).
+export type DesignVariable = { name: string; unit: string; low: number; high: number; nominal: number; source: Locator | null };
+
+export type DoEPoint = {
+  inputs: Record<string, number>;
+  outputs: Record<string, number>;
+  solver_run_id: string;
+  role: "train" | "holdout" | "spot_check";
+  model_version: string;
+  seconds: number | null;
+};
+
+export type SurrogateFit = {
+  method: string;
+  target: string;
+  train_points: number;
+  holdout_points: number;
+  holdout_error: number | null;
+  holdout_error_definition: string;
+  interval_level: number;
+  interval_coverage: number | null;
+  registry_uri: string | null;
+  training_data_version: string;
+};
+
+export type Sensitivity = {
+  method: string;
+  output: string;
+  first_order: Record<string, number>;
+  total_order: Record<string, number>;
+  samples: number;
+};
+
+export type EnvelopePoint = {
+  inputs: Record<string, number>;
+  predicted_margin: number;
+  margin_low: number;
+  margin_high: number;
+  capacity: Record<string, number>;
+};
+
+export type Boundary = {
+  variable: string;
+  threshold: number;
+  value: number | null;
+  value_low: number | null;
+  value_high: number | null;
+  note: string;
+};
+
+export type Envelope = {
+  load_case_id: string;
+  load_case_row: Locator;
+  illustrative_load: boolean;
+  quantity: string;
+  variables: DesignVariable[];
+  doe_method: string;
+  points: DoEPoint[];
+  surrogate: SurrogateFit | null;
+  sensitivity: Sensitivity | null;
+  curve: EnvelopePoint[];
+  boundaries: Boundary[];
+  assumptions: string[];
+};
+
+export type Envelopes = { schema_version: string; envelopes: Envelope[] };
+
+// Element-level lineage export (edp_catalogue.lineage, GET /api/runs/{id}/lineage).
+export type LineageRecord = {
+  run_id: string;
+  item_id: string;
+  item_kind: string;
+  label: string;
+  pointer: string;
+  artifact_kind: string;
+  artifact_uri: string;
+  block: string;
+  block_version: string | null;
+  block_status: string | null;
+  sources: Locator[];
+  source_level: "element" | "inherited" | "artifact";
+  model_calls: { purpose: string | null; model: string | null; prompt_version: string | null; data_class: string | null }[];
+  review: { decision: string; reviewer: string | null; at: string | null } | null;
+  run_store_ref?: string;
+};
+
+// GET /api/runs/{id}/signed: the locked signed copy of a report (deck slide 77; OD-77, OD-40).
+export type HashedFile = { uri: string; sha256: string };
+export type SignedRecord = {
+  manifest_uri: string;
+  manifest_sha256: string;
+  manifest: {
+    manifest_version: string;
+    run_id: string;
+    block: string;
+    reviewer: string;
+    signed_at: string;
+    status_line: string;
+    report: HashedFile;
+    docx: HashedFile;
+    pdf: HashedFile;
+    cited_inputs: { kind: string | null; uri: string; sha256: string | null; note: string | null }[];
+  };
+};
+
+// GET /api/runs/{id}/signed/verify: every hash of the signed copy recomputed.
+export type SignedVerification = {
+  run_id: string;
+  signed: boolean;
+  intact: boolean;
+  manifest_sha256: string | null;
+  checks: { item: string; uri: string | null; expected: string | null; actual: string | null; ok: boolean }[];
+  problems: string[];
+};
+
+// GET /api/review-queue
+export type QueueItem = {
+  run_id: string;
+  filename: string;
+  block: string;
+  flags: { code: string; message: string; severity: string }[];
+  started: number;
+  parent: string | null;
+  overrides: Record<string, number>;
 };

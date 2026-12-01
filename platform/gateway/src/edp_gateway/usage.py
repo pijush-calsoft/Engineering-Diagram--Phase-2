@@ -35,9 +35,12 @@ CREATE TABLE IF NOT EXISTS calls (
     redactions TEXT NOT NULL,
     flags TEXT NOT NULL,
     prompt_sha256 TEXT,
-    error TEXT
+    error TEXT,
+    pii_ms REAL
 )
 """
+# Columns added after the first schema; an older log gets them on open (ADR-0013).
+_ADDED_COLUMNS = {"pii_ms": "REAL"}
 
 
 class CallRecord(BaseModel):
@@ -55,10 +58,11 @@ class CallRecord(BaseModel):
     cost_usd: float | None = None
     cost_source: str | None = None
     latency_ms: int | None = None
-    redactions: dict[str, int] = {}
+    redactions: dict[str, int] = {}  # kind -> count; Presidio kinds are "presidio:<ENTITY>"; never values
     flags: list[str] = []
     prompt_sha256: str | None = None
     error: str | None = None
+    pii_ms: float | None = None  # time spent in Presidio for this call (client data only)
 
 
 class UsageLog:
@@ -67,6 +71,10 @@ class UsageLog:
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._lock = threading.Lock()  # blocks may call the gateway from several threads
         self._db.execute(_SCHEMA)
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(calls)")}
+        for name, sql_type in _ADDED_COLUMNS.items():
+            if name not in have:
+                self._db.execute(f"ALTER TABLE calls ADD COLUMN {name} {sql_type}")
         self._db.commit()
 
     def record(self, rec: CallRecord) -> None:

@@ -1,0 +1,35 @@
+{
+  "pack": "construction",
+  "schema_version": "0.1.0",
+  "status": "STARTING VALUES, not plan values. Neither the plan nor the deck gives the DoE range, point counts, hold-out split, spot checks, sensitivity load range or solver concurrency for block 7. These values let the envelope run on a laptop within a few minutes; review them with the structural engineer and record the decision in OD-65.",
+  "design_variable": {
+    "name": "thickness",
+    "unit": "mm",
+    "low_factor": 0.8,
+    "high_factor": 2.0,
+    "note": "Range = factor x the run's thickness (drawing value or override), clipped to the thickest yield band the material card has (EN 10025-2 bands in materials.json). Thinner plates need finer meshes under block 6's size rule (OD-57), so the low factor sets most of the run time."
+  },
+  "doe": {
+    "method": "latin_hypercube",
+    "seed": 2026,
+    "train_points": 6,
+    "holdout_points": 3,
+    "note": "One SciPy QMC Latin hypercube of train + holdout points; the hold-out points are drawn from the interior points with the same seed, so the range ends stay in the training set."
+  },
+  "spot_checks": {
+    "band_edges": true,
+    "note": "CalculiX runs at the predicted boundary, and at the crossings of the band edges when they fall in the range. Without a crossing in the range: one run at the range end whose predicted margin is nearest the threshold."
+  },
+  "curve_points": 31,
+  "sensitivity": {
+    "load_low_factor": 0.5,
+    "load_high_factor": 1.5,
+    "base_samples": 1024,
+    "note": "Sobol indices of the predicted margin over the thickness range and the load case's load times these factors; base_samples is SALib's N (a power of two)."
+  },
+  "solver": {
+    "max_parallel_solves": 8,
+    "mesh_method": "per_thickness",
+    "note": "CalculiX and Gmsh run as separate processes; this many at once. Each 35,000-element run needs about 1 GB of memory. mesh_method: per_thickness meshes each DoE point with block 6's size rule for its own thickness (what block 6 gives when re-run there; some mesh scatter between points); one_mesh meshes the run's thickness once with block 6's rule and stretches that mesh to every point (one topology, no scatter, but the element size through the thickness departs from block 6's rule away from the run's thickness, and every point has the run thickness's element count). Measured on the demo plate 003 at 15 mm, 2026-11-27, machine shared with other runs: per_thickness hold-out error 3.7 %, block 7 122 s; one_mesh hold-out error below 0.01 %, 252 s, boundary 26.4 mm against 25.2 mm. See the block 7 README."
+  }
+}

@@ -69,6 +69,9 @@ def interpret(geometry: Geometry) -> tuple[DesignGraph, list[Flag], dict[str, An
             "association": "part_level",
             "dimensions": [d.locator.handle],
         }
+        role = rec.outline_roles.get(d.locator.handle or "")
+        if role:
+            attrs["role"] = role  # outline size: length, width or thickness (used by block 4)
         nodes.append(
             DesignNode(id=f"dim.{d.locator.handle}", kind="parameter", attributes=attrs, sources=[d.locator])
         )
@@ -89,6 +92,21 @@ def interpret(geometry: Geometry) -> tuple[DesignGraph, list[Flag], dict[str, An
                 kind="tolerance",
                 attributes={"text": tb.tolerances.value},
                 sources=[tb.tolerances.locator],
+            )
+        )
+    if not any(n.kind in ("feature", "parameter") for n in nodes):
+        # OD-62: nothing to model. Say so rather than hand an empty graph on as a result.
+        # 3D models are not interpreted yet (rules read 2D drawings), so for them an empty
+        # graph is expected: noted, not stopped. Block 1 flags a 3D file with no solid.
+        flags.append(
+            Flag(
+                code="EMPTY_INTERPRETATION",
+                severity="info" if geometry.solids else "review",
+                message=(
+                    f"3D model with {len(geometry.solids)} solid(s): block 2 interprets 2D drawings only"
+                    if geometry.solids
+                    else f"no feature or dimension recognised from {len(geometry.entities)} entities"
+                ),
             )
         )
     metrics = {

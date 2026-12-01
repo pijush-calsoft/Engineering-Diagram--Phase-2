@@ -19,6 +19,16 @@ def client(tmp_path):
     return TestClient(create_app(console)), console
 
 
+def ask_review(block: Any) -> None:
+    """Make a block stop the run for review, whether it is a stub or a real block."""
+    run = block.run
+
+    def wrapped(req: Any) -> Any:
+        return run(req).model_copy(update={"status": "needs_review"})
+
+    block.run = wrapped
+
+
 def wait(client: TestClient, run_id: str) -> dict:
     for _ in range(200):
         view = client.get(f"/api/runs/{run_id}").json()
@@ -31,9 +41,7 @@ def wait(client: TestClient, run_id: str) -> dict:
 def test_blocks_list_real_and_stub(client):
     c, _ = client
     blocks = {b["name"]: b["real"] for b in c.get("/api/blocks").json()}
-    assert (
-        len(blocks) == 8 and blocks["b1_parser"] and blocks["b2_interpretation"] and not blocks["b8_report"]
-    )
+    assert len(blocks) == 8 and all(blocks.values())  # no stub left since block 7 was built
 
 
 def test_sample_run_end_to_end(client):
@@ -56,7 +64,8 @@ def test_upload_review_and_errors(client, tmp_path):
     bad = c.post("/api/runs", files={"file": ("x.dxf", b"not a drawing")})
     assert bad.status_code == 415
     path = next((tmp_path / "golden").glob("*.dxf"))
-    console.blocks[3].status = "needs_review"  # stub b4 asks for review (b1 to b3 are real blocks)
+    # b7 asks for review. Blocks 4 to 8 pass a run with no domain pack through.
+    ask_review(console.blocks[6])
     started = c.post("/api/runs", files={"file": (path.name, path.read_bytes())}).json()
     assert wait(c, started["run_id"])["status"]["state"] == "awaiting_review"
     assert (
@@ -77,6 +86,26 @@ def test_upload_review_and_errors(client, tmp_path):
     assert c.post("/api/runs/sample", params={"name": "../secret.dxf"}).status_code == 404
 
 
+def test_runs_survive_a_restart_and_can_still_be_reviewed(client, tmp_path):
+    # A demo or a review must not lose its runs when the server restarts.
+    c, console = client
+    ask_review(console.blocks[6])
+    name = c.get("/api/samples").json()[0]
+    first = c.post("/api/runs/sample", params={"name": name}).json()["run_id"]
+    assert wait(c, first)["status"]["state"] == "awaiting_review"
+
+    restarted = Console(tmp_path / "data", tmp_path / "golden")
+    ask_review(restarted.blocks[6])
+    c2 = TestClient(create_app(restarted))
+    runs = {r["run_id"]: r for r in c2.get("/api/runs").json()}
+    assert runs[first]["filename"] == name and runs[first]["data_class"] == "synthetic"
+    assert runs[first]["state"] == "awaiting_review" and not runs[first]["running"]
+    view = c2.get(f"/api/runs/{first}").json()
+    assert view["upload"]["filename"] == name and view["artifacts"]
+    c2.post(f"/api/runs/{first}/review", json={"decision": "approve", "reviewer": "lead"})
+    assert wait(c2, first)["status"]["state"] == "completed"
+
+
 class FakeModel:
     def __init__(self) -> None:
         self.messages: list[dict[str, Any]] = []
@@ -93,8 +122,15 @@ class FakeModel:
 def gateway(tmp_path, key: str = "k") -> tuple[Gateway, FakeModel]:
     fake = FakeModel()
     cfg = GatewayConfig(
-        api_key=key, provider="openai", models={"text": "m"}, embedding_model=None, budget_usd=None,
-        redact_terms=(), timeout_s=None, max_retries=None, data_dir=tmp_path / "gw",
+        api_key=key,
+        provider="openai",
+        models={"text": "m"},
+        embedding_model=None,
+        budget_usd=None,
+        redact_terms=(),
+        timeout_s=None,
+        max_retries=None,
+        data_dir=tmp_path / "gw",
     )
     return Gateway(cfg, backend=fake), fake
 
@@ -151,3 +187,82 @@ def test_runs_list_source_image_and_mesh(tmp_path):
     assert img.status_code == 200 and img.headers["content-type"] == "image/png" and img.content == png
     assert c.get(f"/api/runs/{upload.run_id}/mesh").status_code == 415
     assert c.get("/api/runs/run-nope/mesh").status_code == 404
+
+
+def test_catalogue_serves_request_threads_while_the_pipeline_registers(tmp_path):
+    # The console's views read the catalogue from request threads while the pipeline thread
+    # registers outputs on the same SQLite connection. Unguarded, this raised
+    # sqlite3.InterfaceError and returned rows of another query (console e2e tests, 2026-11-27).
+    # The lock now lives in edp_catalogue.Catalogue itself.
+    import threading
+
+    from edp_catalogue import Catalogue
+    from edp_contracts import Artifact, SourceLocator
+
+    console = Console(tmp_path / "data", None)
+    assert type(console.catalogue) is Catalogue
+    cat = console.catalogue
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def write() -> None:
+        try:
+            for i in range(40):
+                loc = SourceLocator(file_id=f"f{i}", version="v", handle=f"H{i}", confidence=1.0)
+                art = Artifact(
+                    kind="geometry", uri=f"fabric://cleaned/r/{i}.json", schema_version="0.1.0", sources=[loc]
+                )
+                cat.register("run-x", "b1_parser", "0.1.0", art)
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+        finally:
+            done.set()
+
+    def read() -> None:
+        try:
+            for _ in range(400):  # bounded: a starved writer must not hang the test
+                for rec in cat.by_run("run-x"):
+                    assert rec.artifact.kind == "geometry" and rec.artifact.sources[0].handle
+                if done.is_set():
+                    return
+                time.sleep(0.001)
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write)] + [threading.Thread(target=read) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not errors, errors[:3]
+    assert len(cat.by_run("run-x")) == 40
+
+
+def test_a_torn_line_in_the_run_list_is_skipped_and_logged(tmp_path, monkeypatch, caplog):
+    """Review 2026-11-27: one line cut short in console_runs.jsonl stopped the server from starting."""
+    from edp_orchestrator import server
+
+    monkeypatch.setattr(server, "discover_blocks", lambda: {})  # stub blocks: the run list is under test
+    golden = tmp_path / "golden"
+    write_set(golden, 1, seed=6, uri_prefix="s3://edp-fabric/golden")
+    c = TestClient(create_app(Console(tmp_path / "data", golden)))
+    name = c.get("/api/samples").json()[0]
+    first = c.post("/api/runs/sample", params={"name": name}).json()["run_id"]
+    wait(c, first)
+    records = tmp_path / "data" / "console_runs.jsonl"
+    with records.open("ab") as f:
+        f.write(b'{"run_id": "run-torn", "upl')  # the server was killed mid-append
+
+    with caplog.at_level("WARNING", logger="edp_orchestrator.server"):
+        restarted = Console(tmp_path / "data", golden)
+    assert restarted.skipped_records == [2]
+    assert "console_runs.jsonl line 2 skipped" in caplog.text
+    c2 = TestClient(create_app(restarted))
+    assert [r["run_id"] for r in c2.get("/api/runs").json()] == [first]
+
+    # The next record starts on its own line, so it is not lost with the torn one.
+    second = c2.post("/api/runs/sample", params={"name": name}).json()["run_id"]
+    wait(c2, second)
+    again = Console(tmp_path / "data", golden)
+    assert again.skipped_records == [2]
+    assert set(again.uploads) == {first, second}

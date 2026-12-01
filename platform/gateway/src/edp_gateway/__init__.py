@@ -12,6 +12,7 @@ from edp_gateway.gateway import (
     Image,
     ImageNotAllowed,
     OutputInvalid,
+    PiiRedactionUnavailable,
     RoleNotConfigured,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "Image",
     "ImageNotAllowed",
     "OutputInvalid",
+    "PiiRedactionUnavailable",
     "RoleNotConfigured",
 ]

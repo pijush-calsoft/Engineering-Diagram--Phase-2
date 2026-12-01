@@ -1,0 +1,6 @@
+{
+  "pack": "sheet_metal",
+  "schema_version": "0.1.0",
+  "status": "No load cases yet (OD-68). Block 6 passes a bracket run through with an info flag (ADR-0010): the run completes with its model and claims no margin.",
+  "load_cases": []
+}
