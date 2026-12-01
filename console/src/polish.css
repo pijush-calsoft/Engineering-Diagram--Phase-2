@@ -627,3 +627,74 @@ button.layer {
     transform: none;
   }
 }
+
+
+/* ---------- Features merged from r1-construction-slice, in the redesign style ---------- */
+/* Four right-panel tabs in the segmented control */
+.tabs button {
+  font-size: 0.8rem;
+  line-height: 1.2;
+  padding: 0.45rem 0.3rem;
+  white-space: normal;
+  text-align: center;
+}
+
+/* Middle column: drawing / generated model switch over the canvas */
+.middle {
+  background-color: #eef2f4;
+  background-image: radial-gradient(var(--paper-dot) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+.surface-switch {
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.45rem 0.85rem;
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid var(--rule);
+}
+.surface-switch button.layer {
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.85rem;
+}
+
+/* Stopped-run banner */
+.stopped-note {
+  margin: 0.6rem 1.25rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid rgba(196, 42, 51, 0.3);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, #fff3f4 0%, #fdeaec 100%);
+  color: #7d1a21;
+  box-shadow: var(--shadow-1);
+}
+
+/* Parameter changed on a re-run, shown in the runs list */
+.run-change {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: var(--teal-50);
+  color: var(--teal-600);
+}
+
+/* Design check and audit panels: same section headings as the inspector */
+.results {
+  padding: 1rem 0.85rem 1.25rem;
+}
+.results h2,
+.audit h2 {
+  font-size: 0.78rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--graphite);
+  font-family: var(--body);
+}
+.results section + section,
+.audit section + section {
+  border-top: 1px solid var(--grid);
+}
