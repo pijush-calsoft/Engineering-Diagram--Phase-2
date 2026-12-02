@@ -1934,3 +1934,130 @@ circle.env-hit:focus-visible {
   grid-column: auto;
   text-align: right;
 }
+
+/* Floor plans (OD-79): the plan sheet, the plan panel and the design chat. */
+.plan-sheet {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.plan-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 22rem;
+  display: block;
+}
+
+.plan-room {
+  cursor: pointer;
+}
+
+.plan-room:hover {
+  fill: var(--trace-wash);
+}
+
+.plan-label {
+  font-family: var(--display);
+  fill: var(--ink);
+}
+
+.plan-area {
+  fill: var(--graphite);
+}
+
+.plan-panel h2 {
+  margin-bottom: 0.25rem;
+}
+
+.plan-state {
+  font-weight: 600;
+  color: var(--trace);
+}
+
+.room-schedule {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+}
+
+.room-schedule caption {
+  text-align: left;
+  font-family: var(--display);
+  font-weight: 600;
+  padding-bottom: 0.25rem;
+}
+
+.room-schedule th,
+.room-schedule td {
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--grid);
+  text-align: left;
+}
+
+.room-schedule td {
+  text-align: right;
+}
+
+.room-schedule thead th:not(:first-child) {
+  text-align: right;
+}
+
+.room-schedule tbody tr {
+  cursor: pointer;
+}
+
+.room-schedule tbody tr.on,
+.room-schedule tbody tr:hover {
+  background: var(--trace-wash);
+}
+
+.plan-totals {
+  margin: 0.5rem 0;
+}
+
+.plan-totals div {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+
+.plan-totals dt {
+  color: var(--graphite);
+}
+
+.plan-totals dd {
+  margin: 0;
+}
+
+.plan-notes {
+  color: var(--graphite);
+  font-size: var(--step--1);
+  padding-left: 1.1rem;
+}
+
+.design-mode {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--graphite);
+}
+
+.design-list {
+  margin: 0.25rem 0;
+  padding-left: 1.1rem;
+}
+
+.design-assumptions summary {
+  cursor: pointer;
+  color: var(--redline);
+}
+
+.design-chat .chat-log {
+  overflow-y: auto;
+}

@@ -47,6 +47,9 @@ def small_base_plate_dxf() -> bytes:
 
 def test_base_plate_runs_from_drawing_to_signed_report(tmp_path, monkeypatch):
     monkeypatch.setenv("EDP_DATA_DIR", str(tmp_path))
+    # No model calls from a test: a local .env with a key would send block 8's narrative to the provider.
+    monkeypatch.setenv("EDP_ENV_FILE", str(tmp_path / "absent.env"))
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     bus = InMemoryEventBus()
     fabric = FabricStore(tmp_path / "fabric", bus)
     catalogue = Catalogue(tmp_path / "catalogue.sqlite", bus)

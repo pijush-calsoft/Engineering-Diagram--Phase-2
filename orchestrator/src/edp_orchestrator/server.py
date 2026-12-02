@@ -18,10 +18,17 @@ writes the locked signed DOCX and PDF and their manifest once. ``/api/runs/{id}/
 manifest, ``/signed/verify`` recomputes its hashes, ``/signed.docx`` and ``/signed.pdf`` serve the
 copies only while they match it; all four answer 404 before sign-off.
 
+Floor plans (OD-79): ``/api/designs/chat`` turns a person's words into a design brief through the Model
+Gateway (``edp_floorplan.chat``) and starts a floor-plan run on its own pipeline (block ``fp_design``),
+checkpointed in ``checkpoints_floorplan.sqlite``. Naming a floor-plan run changes that design: the brief is
+edited and laid out again as a new run, so the earlier plan stays as it was. ``/api/runs/{id}/design``
+returns the design conversation that led to a plan, ``/plan.dxf`` its drawing and ``/model`` its 3D model.
+
 Usage: ``uv run python -m edp_orchestrator.server --data-dir var [--port 8765] [--golden DIR ...]``
 """
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import logging
@@ -44,9 +51,14 @@ from edp_b1_parser.mesh import Mesh, mesh_of
 from edp_catalogue import Catalogue
 from edp_catalogue.answer import CitedAnswer, Turn, cited_answer, facts_from_run
 from edp_catalogue.lineage import lineage_records, openlineage_events, to_jsonl
-from edp_contracts import Block
+from edp_contracts import Artifact, Block, SourceLocator
+from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION as PLAN_SCHEMA_VERSION
+from edp_contracts.artifacts.floor_plan import PlanBrief
 from edp_contracts.registry import discover_blocks
 from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
+from edp_floorplan import LayoutError, PackError, design_turn, load_layout
+from edp_floorplan import Turn as DesignTurn
+from edp_floorplan import layout as lay_out
 from edp_gateway import DataClass, Gateway, GatewayConfig, GatewayError
 from edp_kit import InMemoryEventBus, OverrideError, parse_overrides
 from edp_orchestrator.audit import run_lineage
@@ -61,6 +73,10 @@ POLL_SECONDS = 0.2
 SAMPLE_SUFFIXES = {".dxf", ".dwg", ".pdf", ".step", ".stp", ".igs", ".iges", ".stl"}
 SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007)
 CONSTRUCTION_SAMPLE_PREFIX = "con-"  # samples from edp_eval.synth.construction run with that domain pack
+FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
+FLOOR_PLAN_PACK = "residential"
+# The layout's own check of a brief in the chat, before any run: its locators are never stored.
+CHECK_SOURCE = SourceLocator(file_id="design-chat-check", version="none", confidence=1.0)
 
 
 class StartedRun(BaseModel):
@@ -80,6 +96,34 @@ class BlockInfo(BaseModel):
     name: str
     version: str
     real: bool
+    pipeline: str = "drawing"  # "drawing" (blocks 1 to 8) or "floor_plan"
+
+
+class DesignInfo(BaseModel):
+    """One turn of the design chat that produced a floor-plan run."""
+
+    title: str
+    request: str  # the person's words
+    reply: str
+    changes: list[str] = []
+    assumptions: list[str] = []
+    brief_uri: str
+
+
+class DesignChat(BaseModel):
+    message: str
+    run_id: str | None = None  # the floor-plan run to change; none starts a new design
+    history: list[DesignTurn] = []
+
+
+class DesignChatReply(BaseModel):
+    reply: str
+    run_id: str | None = None  # the new run, when the turn produced a brief
+    changes: list[str] = []
+    questions: list[str] = []
+    assumptions: list[str] = []
+    problems: list[str] = []  # why the layout refused the design, when nothing ran
+    cost_usd: float = 0.0
 
 
 class ChatStatus(BaseModel):
@@ -114,6 +158,8 @@ class RunView(BaseModel):
     status: RunStatus
     running: bool
     upload: IngestResult | None
+    design: DesignInfo | None = None
+    pipeline: str = "drawing"
     artifacts: list[dict]
     domain_pack: str | None = None
     parent: str | None = None
@@ -147,7 +193,8 @@ class RunRecord(BaseModel):
     runs survive a restart. Block results and the review stop are in the orchestrator's checkpoint."""
 
     run_id: str
-    upload: IngestResult
+    upload: IngestResult | None = None  # a drawing run
+    design: DesignInfo | None = None  # a floor-plan run from the design chat
     data_class: DataClass
     params: dict
     started: float
@@ -170,6 +217,20 @@ class Console:
         self.orchestrator = Orchestrator(
             self.blocks, self.catalogue, self.bus, data_dir / "checkpoints.sqlite", signer=self.signoff
         )
+        # The floor-plan pipeline (OD-79), when its block is installed.
+        self.plan_blocks: list[Block] = [real["fp_design"]] if "fp_design" in real else []
+        self.plans: Orchestrator | None = (
+            Orchestrator(
+                self.plan_blocks,
+                self.catalogue,
+                self.bus,
+                data_dir / "checkpoints_floorplan.sqlite",
+                signer=self.signoff,
+            )
+            if self.plan_blocks
+            else None
+        )
+        self.designs: dict[str, DesignInfo] = {}
         self.golden = [golden] if isinstance(golden, Path) else list(golden or [])
         self.lock = threading.Lock()  # one pipeline run at a time (the load test measures the queue)
         # Guards writes that request threads make side by side: Fabric ingest of the same file lands on the
@@ -208,12 +269,24 @@ class Console:
             self._remember(rec)
 
     def _remember(self, rec: RunRecord) -> None:
-        self.uploads[rec.run_id] = rec.upload
+        if rec.upload is not None:
+            self.uploads[rec.run_id] = rec.upload
+        if rec.design is not None:
+            self.designs[rec.run_id] = rec.design
         self.data_class[rec.run_id] = rec.data_class
         self.params[rec.run_id] = rec.params
         self.started[rec.run_id] = rec.started
         if rec.parent:
             self.parent[rec.run_id] = rec.parent
+
+    def known(self, run_id: str) -> bool:
+        return run_id in self.uploads or run_id in self.designs
+
+    def orch(self, run_id: str) -> Orchestrator:
+        """The pipeline a run belongs to: floor-plan runs have their own (OD-79)."""
+        if run_id in self.designs and self.plans is not None:
+            return self.plans
+        return self.orchestrator
 
     def gateway(self) -> Gateway:
         """The Model Gateway, created on first use from ``.env`` (it needs ``OPENAI_API_KEY``)."""
@@ -239,7 +312,7 @@ class Console:
         return None
 
     def ask(self, run_id: str, q: ChatQuestion) -> CitedAnswer:
-        status = self.orchestrator.status(run_id)
+        status = self.orch(run_id).status(run_id)
         flags = [f for r in status.results for f in r.get("flags", [])]
         facts = facts_from_run(
             self.artifact_json(run_id, "geometry"),
@@ -254,14 +327,16 @@ class Console:
     def runs(self) -> list[RunSummary]:
         """Runs started on this data folder, newest first (kept across restarts)."""
         out = []
-        for run_id, up in self.uploads.items():
+        named = [(r, u.filename, str(u.kind)) for r, u in self.uploads.items()]
+        named += [(r, d.title, FLOOR_PLAN) for r, d in self.designs.items()]
+        for run_id, filename, kind in named:
             out.append(
                 RunSummary(
                     run_id=run_id,
-                    filename=up.filename,
-                    kind=up.kind,
+                    filename=filename,
+                    kind=kind,
                     data_class=self.data_class.get(run_id, "client"),
-                    state=self.orchestrator.status(run_id).state,
+                    state=self.orch(run_id).status(run_id).state,
                     running=run_id in self.running,
                     started=self.started.get(run_id, 0.0),
                     parent=self.parent.get(run_id),
@@ -285,8 +360,13 @@ class Console:
         return None
 
     def model_mesh(self, run_id: str) -> Mesh:
-        """Triangles of the model block 5 generated, for the viewer (cached per run)."""
+        """Triangles of the model block 5 generated, or of a floor plan, for the viewer (cached per run)."""
         key = f"{run_id}#model"
+        if key not in self.meshes and run_id in self.designs:
+            data = self.block_output(run_id, "fp_design", "plan_model")
+            if data is None:
+                raise LookupError(f"run {run_id} has no plan model yet")
+            self.meshes[key] = Mesh.model_validate_json(data)
         if key not in self.meshes:
             step = self.block_output(run_id, "b5_opencad", "step")
             if step is None:
@@ -308,6 +388,8 @@ class Console:
     def rerun(self, run_id: str, changes: dict[str, float]) -> StartedRun:
         """The same drawing again with a person's changes (edp_kit.overrides); a new run, so the
         first one and its report stay as they were."""
+        if run_id in self.designs:
+            raise OverrideError("a floor plan is changed through the design chat")
         if run_id not in self.uploads:
             raise KeyError(run_id)
         params = dict(self.params[run_id])
@@ -326,12 +408,7 @@ class Console:
             started=time.time(),
             parent=parent,
         )
-        with self.write_lock, self.records.open("a+b") as f:
-            # A line cut short by an earlier crash has no newline: start on a new line so this record
-            # does not join it (and is not skipped with it on the next start).
-            torn = f.seek(0, os.SEEK_END) > 0 and f.seek(-1, os.SEEK_END) >= 0 and f.read(1) != b"\n"
-            f.write((b"\n" if torn else b"") + (rec.model_dump_json() + "\n").encode("utf-8"))
-        self._remember(rec)
+        self._record(rec)
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
@@ -339,6 +416,93 @@ class Console:
             daemon=True,
         ).start()
         return StartedRun(run_id=run_id, upload=upload)
+
+    def design_chat(self, q: DesignChat) -> DesignChatReply:
+        """One design-chat turn (OD-79): the model writes or edits the brief, the layout checks it, and a
+        brief that fits starts a floor-plan run. ``q.run_id`` names the plan being changed."""
+        if self.plans is None:
+            raise LookupError("the floor-plan block (edp-floorplan) is not installed")
+        current = None
+        if q.run_id is not None:
+            info = self.designs.get(q.run_id)
+            if info is None:
+                raise KeyError(q.run_id)
+            current = PlanBrief.model_validate_json(self.fabric.read(info.brief_uri))
+        pack = load_layout(FLOOR_PLAN_PACK)
+
+        def check(brief: PlanBrief) -> list[str]:
+            try:
+                lay_out(brief, pack, CHECK_SOURCE)
+            except LayoutError as exc:
+                return exc.reasons
+            except PackError as exc:
+                return [str(exc)]
+            return []
+
+        outcome = design_turn(self.gateway(), q.message, current, q.history, "client", check, run_id=q.run_id)
+        reply = DesignChatReply(
+            reply=outcome.reply,
+            changes=outcome.changes,
+            questions=outcome.questions,
+            problems=outcome.problems,
+            cost_usd=round(outcome.cost_usd, 6),
+        )
+        if outcome.brief is None:
+            return reply
+        brief = outcome.brief
+        run_id = f"run-{uuid.uuid4().hex[:8]}"
+        data = brief.model_dump_json(indent=2).encode()
+        with self.write_lock:
+            uri = self.fabric.write(run_id, "design_chat", "brief.json", data)
+        commit = uri[len("fabric://") :].split("/")[2]
+        source = SourceLocator(
+            file_id=hashlib.sha256(data).hexdigest(), version=commit, handle="brief", confidence=1.0
+        )
+        art = Artifact(kind="floor_plan_brief", uri=uri, schema_version=PLAN_SCHEMA_VERSION, sources=[source])
+        info = DesignInfo(
+            title=brief.name,
+            request=q.message,
+            reply=outcome.reply,
+            changes=outcome.changes,
+            assumptions=brief.assumptions,
+            brief_uri=uri,
+        )
+        # Text a person types is treated like an upload: client data (OD-39).
+        params = {"data_class": "client", "domain_pack": FLOOR_PLAN_PACK, "pipeline": FLOOR_PLAN}
+        rec = RunRecord(
+            run_id=run_id,
+            design=info,
+            data_class="client",
+            params=params,
+            started=time.time(),
+            parent=q.run_id,
+        )
+        self._record(rec)
+        self.running.add(run_id)
+        plans = self.plans
+        threading.Thread(
+            target=self._work, args=(run_id, lambda: plans.start(run_id, [art], params)), daemon=True
+        ).start()
+        return reply.model_copy(update={"run_id": run_id, "assumptions": brief.assumptions})
+
+    def design_history(self, run_id: str) -> list[DesignInfo]:
+        """The design-chat turns that led to a floor-plan run, oldest first."""
+        turns: list[DesignInfo] = []
+        seen: set[str] = set()
+        current: str | None = run_id
+        while current is not None and current in self.designs and current not in seen:
+            seen.add(current)
+            turns.append(self.designs[current])
+            current = self.parent.get(current)
+        return list(reversed(turns))
+
+    def _record(self, rec: RunRecord) -> None:
+        with self.write_lock, self.records.open("a+b") as f:
+            # A line cut short by an earlier crash has no newline: start on a new line so this record
+            # does not join it (and is not skipped with it on the next start).
+            torn = f.seek(0, os.SEEK_END) > 0 and f.seek(-1, os.SEEK_END) >= 0 and f.read(1) != b"\n"
+            f.write((b"\n" if torn else b"") + (rec.model_dump_json() + "\n").encode("utf-8"))
+        self._remember(rec)
 
     def review(self, run_id: str, decision: ReviewDecision, block: str | None = None) -> None:
         """Apply a decision to the review stop of ``block`` (default: ``decision.block``). Two decisions
@@ -350,7 +514,7 @@ class Console:
             target=self._work,
             args=(
                 run_id,
-                lambda: self.orchestrator.review(run_id, decision.decision, decision.reviewer, block=stop),
+                lambda: self.orch(run_id).review(run_id, decision.decision, decision.reviewer, block=stop),
             ),
             daemon=True,
         ).start()
@@ -359,7 +523,7 @@ class Console:
         """Continue a run that stopped mid-block (an error, or a server restart) from its checkpoint."""
         self.running.add(run_id)
         threading.Thread(
-            target=self._work, args=(run_id, lambda: self.orchestrator.resume(run_id)), daemon=True
+            target=self._work, args=(run_id, lambda: self.orch(run_id).resume(run_id)), daemon=True
         ).start()
 
     def review_queue(self) -> list[QueueItem]:
@@ -368,7 +532,7 @@ class Console:
         for summary in self.runs():
             if summary.state != "awaiting_review" or summary.running:
                 continue
-            last = (self.orchestrator.status(summary.run_id).results or [{}])[-1]
+            last = (self.orch(summary.run_id).status(summary.run_id).results or [{}])[-1]
             flags = [
                 QueueFlag(
                     code=f.get("code", ""), message=f.get("message", ""), severity=f.get("severity", "")
@@ -389,18 +553,18 @@ class Console:
         return out
 
     def has_signed(self, run_id: str) -> bool:
-        return run_id in self.uploads and SIGNED_MANIFEST in self.signoff.records(run_id)
+        return self.known(run_id) and SIGNED_MANIFEST in self.signoff.records(run_id)
 
     def signed(self, run_id: str) -> SignedRecord | None:
-        return self.signoff.signed(run_id) if run_id in self.uploads else None
+        return self.signoff.signed(run_id) if self.known(run_id) else None
 
     def signed_file(self, run_id: str, which: Literal["docx", "pdf"]) -> bytes | None:
         """The signed copy, served only while it and its manifest match the checkpoint's record."""
-        recorded = self.orchestrator.signed_record(run_id)
+        recorded = self.orch(run_id).signed_record(run_id)
         return self.signoff.signed_file(run_id, which, recorded["manifest_sha256"] if recorded else None)
 
     def verify_signed(self, run_id: str) -> Verification:
-        recorded = self.orchestrator.signed_record(run_id)
+        recorded = self.orch(run_id).signed_record(run_id)
         return self.signoff.verify(run_id, recorded["manifest_sha256"] if recorded else None)
 
     def _read(self, uri: str) -> bytes | None:
@@ -408,11 +572,11 @@ class Console:
 
     def lineage(self, run_id: str, entities: bool = False) -> list[dict]:
         """Element-level lineage records of a run (plan Phase 6 Audit task 1; edp_catalogue.lineage)."""
-        run = run_lineage(self.orchestrator, run_id)
+        run = run_lineage(self.orch(run_id), run_id)
         return lineage_records(self.catalogue, run, self._read, entities=entities)
 
     def openlineage(self, run_id: str) -> list[dict]:
-        return openlineage_events(self.catalogue, run_lineage(self.orchestrator, run_id))
+        return openlineage_events(self.catalogue, run_lineage(self.orch(run_id), run_id))
 
     def _work(self, run_id: str, fn) -> None:  # noqa: ANN001
         try:
@@ -429,7 +593,7 @@ class Console:
         # Read "running" before the status: if the run ends between the two reads, a status read
         # first could be a mid-run snapshot reported as finished.
         running = run_id in self.running
-        status = self.orchestrator.status(run_id)
+        status = self.orch(run_id).status(run_id)
         if status.state == "unknown" and not running:
             raise KeyError(run_id)
         artifacts = [
@@ -441,6 +605,8 @@ class Console:
             status=status,
             running=running,
             upload=self.uploads.get(run_id),
+            design=self.designs.get(run_id),
+            pipeline=params.get("pipeline", "drawing"),
             artifacts=artifacts,
             domain_pack=params.get("domain_pack"),
             parent=self.parent.get(run_id),
@@ -460,6 +626,19 @@ class Console:
                 yield "event: end\ndata: {}\n\n"
                 return
             time.sleep(POLL_SECONDS)
+
+
+def provider_failure(exc: Exception) -> str:
+    """What the person sees when the model provider fails: the error type only, never the request. A
+    refusal for rate or credit (HTTP 429) says what to check; the provider's own message is in the gateway's
+    usage log (``python -m edp_gateway usage``)."""
+    name = type(exc).__name__
+    if name == "RateLimitError":
+        return (
+            "The model provider refused the call (RateLimitError): a rate limit, or no credit left on the "
+            "provider account. The gateway usage log has the provider's message."
+        )
+    return f"The model call failed ({name})"
 
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -546,9 +725,14 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.get("/api/blocks", response_model=list[BlockInfo])
     def blocks() -> list[BlockInfo]:
-        return [
+        drawing = [
             BlockInfo(name=b.name, version=b.version, real=b.name in console.real) for b in console.blocks
         ]
+        plans = [
+            BlockInfo(name=b.name, version=b.version, real=True, pipeline=FLOOR_PLAN)
+            for b in console.plan_blocks
+        ]
+        return drawing + plans
 
     def sample_files() -> dict[str, Path]:
         files: dict[str, Path] = {}
@@ -592,7 +776,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.post("/api/runs/{run_id}/review")
     def review(run_id: str, decision: ReviewDecision) -> dict[str, str]:
-        status = console.orchestrator.status(run_id)
+        status = console.orch(run_id).status(run_id)
         if status.state != "awaiting_review":
             raise HTTPException(status_code=409, detail=f"run {run_id} is not waiting for review")
         stopped = (status.results or [{}])[-1].get("block")
@@ -647,8 +831,8 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/model", response_model=Mesh)
     def model(run_id: str) -> Mesh:
-        """The model block 5 generated from the drawing."""
-        if run_id not in console.uploads:
+        """The model block 5 generated from the drawing, or a floor plan's 3D model."""
+        if not console.known(run_id):
             raise HTTPException(status_code=404, detail=f"unknown run {run_id}")
         try:
             return console.model_mesh(run_id)
@@ -731,7 +915,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
         )
 
     def known(run_id: str) -> None:
-        if run_id not in console.running and console.orchestrator.status(run_id).state == "unknown":
+        if run_id not in console.running and console.orch(run_id).status(run_id).state == "unknown":
             raise HTTPException(status_code=404, detail=f"unknown run {run_id}")
 
     @app.get("/api/runs/{run_id}/lineage")
@@ -762,7 +946,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
     @app.post("/api/runs/{run_id}/resume")
     def resume(run_id: str) -> dict[str, str]:
         known(run_id)
-        state = "running" if run_id in console.running else console.orchestrator.status(run_id).state
+        state = "running" if run_id in console.running else console.orch(run_id).status(run_id).state
         if state != "stopped":
             raise HTTPException(status_code=409, detail=f"run {run_id} is {state}, not stopped mid-block")
         console.resume(run_id)
@@ -785,7 +969,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
     def chat(run_id: str, q: ChatQuestion) -> CitedAnswer:
         if not q.question.strip():
             raise HTTPException(status_code=400, detail="Ask a question first")
-        if console.orchestrator.status(run_id).state == "unknown":
+        if console.orch(run_id).status(run_id).state == "unknown":
             raise HTTPException(status_code=404, detail=f"unknown run {run_id}")
         if not console.chat_status().available:
             raise HTTPException(status_code=503, detail=console.chat_status().reason)
@@ -794,8 +978,49 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
         except GatewayError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - provider errors: report the type, never the request
-            detail = f"The model call failed ({type(exc).__name__})"
-            raise HTTPException(status_code=502, detail=detail) from exc
+            raise HTTPException(status_code=502, detail=provider_failure(exc)) from exc
+
+    @app.post("/api/designs/chat", response_model=DesignChatReply)
+    def design_chat(body: DesignChat) -> DesignChatReply:
+        """Design a floor plan through chat, or change one (``run_id``): OD-79."""
+        if not body.message.strip():
+            raise HTTPException(status_code=400, detail="Describe the floor plan first")
+        if console.plans is None:
+            raise HTTPException(
+                status_code=503, detail="the floor-plan block (edp-floorplan) is not installed"
+            )
+        if body.run_id is not None and body.run_id not in console.designs:
+            if body.run_id in console.uploads:
+                raise HTTPException(
+                    status_code=409, detail=f"run {body.run_id} is a drawing, not a floor plan"
+                )
+            raise HTTPException(status_code=404, detail=f"unknown run {body.run_id}")
+        if not console.chat_status().available:
+            raise HTTPException(status_code=503, detail=console.chat_status().reason)
+        try:
+            return console.design_chat(body)
+        except GatewayError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - provider errors: report the type, never the request
+            raise HTTPException(status_code=502, detail=provider_failure(exc)) from exc
+
+    @app.get("/api/runs/{run_id}/design", response_model=list[DesignInfo])
+    def design(run_id: str) -> list[DesignInfo]:
+        """The design-chat turns that led to a floor-plan run, oldest first."""
+        if run_id not in console.designs:
+            raise HTTPException(status_code=404, detail=f"run {run_id} is not a floor plan")
+        return console.design_history(run_id)
+
+    @app.get("/api/runs/{run_id}/plan.dxf")
+    def plan_dxf(run_id: str) -> Response:
+        data = console.block_output(run_id, "fp_design", "dxf") if run_id in console.designs else None
+        if data is None:
+            raise HTTPException(status_code=404, detail=f"run {run_id} has no plan drawing")
+        return Response(
+            content=data,
+            media_type="application/dxf",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-plan.dxf"'},
+        )
 
     @app.get("/api/usage", response_model=Spend)
     def usage() -> Spend:

@@ -32,6 +32,7 @@ members = [
     "edp-contracts",
     "edp-eval",
     "edp-fabric",
+    "edp-floorplan",
     "edp-gateway",
     "edp-kit",
     "edp-mcp",
@@ -1056,6 +1057,7 @@ dependencies = [
     { name = "edp-contracts" },
     { name = "edp-eval" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "edp-kit" },
     { name = "edp-mcp" },
@@ -1085,6 +1087,7 @@ requires-dist = [
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-eval", editable = "eval" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "edp-mcp", editable = "mcp" },
@@ -1376,6 +1379,31 @@ requires-dist = [
 ]
 
 [[package]]
+name = "edp-floorplan"
+version = "0.1.0"
+source = { editable = "blocks/floorplan" }
+dependencies = [
+    { name = "edp-b1-parser" },
+    { name = "edp-contracts" },
+    { name = "edp-fabric" },
+    { name = "edp-gateway" },
+    { name = "edp-kit" },
+    { name = "ezdxf" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "edp-b1-parser", editable = "blocks/b1_parser" },
+    { name = "edp-contracts", editable = "contracts" },
+    { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-gateway", editable = "platform/gateway" },
+    { name = "edp-kit", editable = "platform/kit" },
+    { name = "ezdxf", specifier = ">=1.3" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
+]
+
+[[package]]
 name = "edp-gateway"
 version = "0.1.0"
 source = { editable = "platform/gateway" }
@@ -1447,6 +1475,7 @@ dependencies = [
     { name = "edp-catalogue" },
     { name = "edp-contracts" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "edp-kit" },
     { name = "langchain-core" },
@@ -1461,6 +1490,7 @@ requires-dist = [
     { name = "edp-catalogue", editable = "platform/catalogue" },
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "langchain-core", specifier = ">=1.0" },

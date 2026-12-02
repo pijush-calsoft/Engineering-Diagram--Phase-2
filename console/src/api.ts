@@ -2,6 +2,8 @@ import type {
   BlockInfo,
   ChatStatus,
   CitedAnswer,
+  DesignChatReply,
+  DesignInfo,
   LineageRecord,
   Mesh,
   QueueItem,
@@ -75,6 +77,15 @@ export const api = {
   reviewQueue: () => fetch("/api/review-queue").then((r) => json<QueueItem[]>(r)),
   resume: (id: string) => fetch(`/api/runs/${id}/resume`, { method: "POST" }).then((r) => json<unknown>(r)),
   sourceUrl: (id: string) => `/api/runs/${id}/source`,
+  // Floor plans (OD-79): a design-chat turn creates a plan, or changes the plan of run_id as a new run.
+  designChat: (message: string, runId: string | null, history: { role: "person" | "assistant"; text: string }[]) =>
+    fetch("/api/designs/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, run_id: runId, history }),
+    }).then((r) => json<DesignChatReply>(r)),
+  design: (id: string) => fetch(`/api/runs/${id}/design`).then((r) => json<DesignInfo[]>(r)),
+  planDxfUrl: (id: string) => `/api/runs/${id}/plan.dxf`,
 };
 
 const SUBJECTS = ["run.planned", "run.block.started", "run.block.completed", "run.block.failed"];

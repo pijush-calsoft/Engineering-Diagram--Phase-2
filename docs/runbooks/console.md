@@ -74,6 +74,18 @@ Deck slide 77 ("Signed copies are locked"); OD-61, OD-77. Code: `orchestrator/sr
 
 Not decided (OD-77): whether signed copies must be PDF/A, who may sign (today anyone who can reach the local console), and moving signed copies to the Fabric's `final` zone with branch protection once lakeFS replaces the local adapter.
 
+## Floor plans
+
+**Design a floor plan** in the masthead opens the design chat (OD-79; [ADR-0014](../adr/0014-floor-plans-and-design-chat.md)).
+
+- **Describing a plan:** describe the rooms, rough sizes, sides and storeys. The model writes a brief through the Model Gateway, and the layout checks it before anything runs. A brief that fits starts a floor-plan run (block `fp_design`): the plan sheet (one level at a time), a 3D model, and the **Plan** tab with the room schedule and totals.
+- **Review stop:** the run stops for review when the brief carries assumptions the chat made, or the layout changed something. **Accept design** records the reviewer like any review.
+- **Changing a plan:** with a plan open, the chat changes it ("make the kitchen 4 m wide"). Each change is a new run; the earlier plan stays as it was.
+- **Downloads:** `GET /api/runs/{id}/plan.dxf` serves the drawing; `GET /api/runs/{id}/design` lists the chat turns that led to the plan.
+- **No credit:** "The model provider refused the call (RateLimitError)" means a rate limit or no credit on the provider account. `uv run python -m edp_gateway usage` and the usage log have the provider's message; nothing ran.
+- **Settings:** wall, door, window and storey sizes are illustrative (OD-80).
+- **Runs on disk:** floor-plan runs are kept in `checkpoints_floorplan.sqlite` in the data folder, next to `checkpoints.sqlite`, and are listed with the other runs.
+
 ## Back up and restore
 
 Back up when no run is in progress (the runs list shows none running), or stop the server first. Each database is copied consistently with the SQLite backup API, including changes still in its `-wal` file, but the folder as a whole is not one snapshot while runs are writing.

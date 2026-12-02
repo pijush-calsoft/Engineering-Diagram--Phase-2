@@ -82,6 +82,9 @@ export type RunView = {
   domain_pack: string | null;
   parent: string | null;
   overrides: Record<string, number>;
+  // Floor-plan runs (OD-79): the design-chat turn that started the run, and the pipeline.
+  design?: DesignInfo | null;
+  pipeline?: string;
 };
 
 // Blocks 4 to 8 (cad_script, margins, solver_runs, report in edp_contracts.artifacts).
@@ -128,7 +131,7 @@ export type Report = {
   claims: { id: string; value: number; unit: string | null; run_store_ref: string }[];
 };
 
-export type BlockInfo = { name: string; version: string; real: boolean };
+export type BlockInfo = { name: string; version: string; real: boolean; pipeline?: string };
 
 export type RunEvent = { seq: number; subject: string; payload: Record<string, any> };
 
@@ -316,4 +319,74 @@ export type QueueItem = {
   started: number;
   parent: string | null;
   overrides: Record<string, number>;
+};
+
+// Floor plans (OD-79): contracts/schemas floor_plan, millimetres, x east, y north.
+export type Point = [number, number];
+
+export type PlanLevel = { index: number; name: string; elevation: number; height: number };
+
+export type PlanWall = {
+  id: string;
+  level: number;
+  start: Point;
+  end: Point;
+  thickness: number;
+  height: number;
+  exterior: boolean;
+  spaces: string[];
+};
+
+export type PlanOpening = {
+  id: string;
+  level: number;
+  wall: string;
+  kind: "door" | "entrance" | "window";
+  offset: number;
+  width: number;
+  height: number;
+  sill: number;
+  connects: string[];
+};
+
+export type PlanRoom = {
+  id: string;
+  level: number;
+  name: string;
+  type: string;
+  polygon: Point[];
+  area_m2: number;
+  target_area_m2: number | null;
+  sources: Locator[];
+};
+
+export type FloorPlan = {
+  name: string;
+  units: "mm";
+  footprint: [number, number];
+  levels: PlanLevel[];
+  walls: PlanWall[];
+  openings: PlanOpening[];
+  rooms: PlanRoom[];
+  brief_uri: string | null;
+  drawing_handles: Record<string, string[]>;
+};
+
+export type DesignInfo = {
+  title: string;
+  request: string;
+  reply: string;
+  changes: string[];
+  assumptions: string[];
+  brief_uri: string;
+};
+
+export type DesignChatReply = {
+  reply: string;
+  run_id: string | null;
+  changes: string[];
+  questions: string[];
+  assumptions: string[];
+  problems: string[];
+  cost_usd: number;
 };

@@ -13,6 +13,7 @@ const BLOCK_META: Record<string, { title: string; output: string }> = {
   b6_solvers: { title: "Solver connectors", output: "margins" },
   b7_surrogate: { title: "Surrogate", output: "failure envelope" },
   b8_report: { title: "Insight report", output: "report" },
+  fp_design: { title: "Floor-plan layout", output: "plan, drawing and 3D model" },
 };
 
 const STATE_TEXT: Record<BlockState, string> = {

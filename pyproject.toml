@@ -21,6 +21,7 @@ dependencies = [
     "edp-b6-solvers",
     "edp-b7-surrogate",
     "edp-b8-report",
+    "edp-floorplan",
 ]
 
 [dependency-groups]
@@ -35,7 +36,7 @@ package = false
 override-dependencies = ["matplotlib; sys_platform == 'never'"]
 
 [tool.uv.workspace]
-members = ["contracts", "eval", "scripts/ci", "platform/kit", "platform/fabric", "platform/catalogue", "platform/gateway", "orchestrator", "mcp", "blocks/b1_parser", "blocks/b2_interpretation", "blocks/b3_knowledge_graph", "blocks/b4_generation", "blocks/b5_opencad", "blocks/b6_solvers", "blocks/b7_surrogate", "blocks/b8_report"]
+members = ["contracts", "eval", "scripts/ci", "platform/kit", "platform/fabric", "platform/catalogue", "platform/gateway", "orchestrator", "mcp", "blocks/b1_parser", "blocks/b2_interpretation", "blocks/b3_knowledge_graph", "blocks/b4_generation", "blocks/b5_opencad", "blocks/b6_solvers", "blocks/b7_surrogate", "blocks/b8_report", "blocks/floorplan"]
 
 [tool.uv.sources]
 edp-contracts = { workspace = true }
@@ -55,9 +56,10 @@ edp-b5-opencad = { workspace = true }
 edp-b6-solvers = { workspace = true }
 edp-b7-surrogate = { workspace = true }
 edp-b8-report = { workspace = true }
+edp-floorplan = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["contracts/tests", "eval/tests", "scripts/ci/tests", "platform/kit/tests", "platform/fabric/tests", "platform/catalogue/tests", "platform/gateway/tests", "orchestrator/tests", "mcp/tests", "blocks/b1_parser/tests", "blocks/b2_interpretation/tests", "blocks/b3_knowledge_graph/tests", "blocks/b4_generation/tests", "blocks/b5_opencad/tests", "blocks/b6_solvers/tests", "blocks/b7_surrogate/tests", "blocks/b8_report/tests"]
+testpaths = ["contracts/tests", "eval/tests", "scripts/ci/tests", "platform/kit/tests", "platform/fabric/tests", "platform/catalogue/tests", "platform/gateway/tests", "orchestrator/tests", "mcp/tests", "blocks/b1_parser/tests", "blocks/b2_interpretation/tests", "blocks/b3_knowledge_graph/tests", "blocks/b4_generation/tests", "blocks/b5_opencad/tests", "blocks/b6_solvers/tests", "blocks/b7_surrogate/tests", "blocks/b8_report/tests", "blocks/floorplan/tests"]
 addopts = "-q"
 
 [tool.ruff]
@@ -68,7 +70,7 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["edp_contracts", "edp_eval", "edp_ci", "edp_kit", "edp_fabric", "edp_catalogue", "edp_gateway", "edp_orchestrator", "edp_mcp", "edp_b1_parser", "edp_b2_interpretation", "edp_b3_knowledge_graph", "edp_b4_generation", "edp_b5_opencad", "edp_b6_solvers", "edp_b7_surrogate", "edp_b8_report"]
+known-first-party = ["edp_contracts", "edp_eval", "edp_ci", "edp_kit", "edp_fabric", "edp_catalogue", "edp_gateway", "edp_orchestrator", "edp_mcp", "edp_b1_parser", "edp_b2_interpretation", "edp_b3_knowledge_graph", "edp_b4_generation", "edp_b5_opencad", "edp_b6_solvers", "edp_b7_surrogate", "edp_b8_report", "edp_floorplan"]
 
 [tool.mypy]
 python_version = "3.11"

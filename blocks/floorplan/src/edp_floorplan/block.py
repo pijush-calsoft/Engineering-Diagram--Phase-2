@@ -1,0 +1,138 @@
+"""Floor-plan design block ``fp_design``: a ``floor_plan_brief`` in, the laid-out plan out (OD-79).
+
+Outputs, all in the run's Fabric folder:
+
+- ``floor_plan``: walls, openings, rooms, slabs and levels, each with source locators;
+- ``dxf``: the dimensioned plan drawing, one plan per level (``drawing.py``);
+- ``plan_model``: the 3D model for the console viewer (``model3d.py``).
+
+The run stops for a person's review when the brief carries assumptions the design chat made (values
+the person did not give) or the layout had to change something; otherwise it completes. Settings
+come from the ``residential`` domain pack, whose values are illustrative (OD-80), and the block says
+so on every run.
+"""
+
+import os
+import time
+from pathlib import Path
+
+from edp_contracts import Artifact, BlockRequest, BlockResult, Flag
+from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanBrief
+from edp_floorplan.drawing import write_dxf
+from edp_floorplan.layout import LayoutError, layout
+from edp_floorplan.model3d import plan_mesh
+from edp_floorplan.pack import PACK, PackError, load_layout
+from edp_floorplan.quantities import quantities
+from edp_kit import ArtifactStore
+
+
+class FloorPlanDesign:
+    name = "fp_design"
+    version = "0.1.0"
+    accepts = {"floor_plan_brief"}
+    produces = {"floor_plan", "dxf", "plan_model"}
+
+    def __init__(self, store: ArtifactStore | None = None) -> None:
+        self._store = store
+
+    @property
+    def store(self) -> ArtifactStore:
+        if self._store is None:
+            from edp_fabric import FabricStore  # entry-point loading: local Fabric (ADR-0008)
+
+            data_dir = os.environ.get("EDP_DATA_DIR")
+            if not data_dir:
+                raise RuntimeError(
+                    "FloorPlanDesign needs a store, or EDP_DATA_DIR set to the local data folder"
+                )
+            self._store = FabricStore(Path(data_dir) / "fabric")
+        return self._store
+
+    def run(self, req: BlockRequest) -> BlockResult:
+        started = time.perf_counter()
+        briefs = [a for a in req.inputs if a.kind == "floor_plan_brief"]
+        if len(briefs) != 1:
+            return self._failed(
+                req, "BRIEF_MISSING", f"expected one floor_plan_brief input, got {len(briefs)}"
+            )
+        art = briefs[0]
+        try:
+            brief = PlanBrief.model_validate_json(self.store.read(art.uri))
+        except ValueError as exc:
+            return self._failed(req, "BRIEF_INVALID", f"the brief does not match the schema: {exc}")
+        try:
+            pack = load_layout(str(req.params.get("domain_pack") or PACK))
+        except PackError as exc:
+            return self._failed(req, "PACK_INVALID", str(exc))
+        source = art.sources[0] if art.sources else None
+        if source is None:
+            return self._failed(req, "BRIEF_UNTRACED", "the brief has no source locator")
+        try:
+            plan, flags = layout(brief, pack, source)
+        except LayoutError as exc:
+            return BlockResult(
+                run_id=req.run_id,
+                status="failed",
+                outputs=[],
+                flags=[Flag(code="LAYOUT_IMPOSSIBLE", message=r, severity="block") for r in exc.reasons],
+                metrics={},
+            )
+        plan.brief_uri = art.uri
+        dxf, handles = write_dxf(plan)
+        plan.drawing_handles = handles
+        mesh = plan_mesh(plan)
+        for i, text in enumerate(brief.assumptions):
+            flags.append(
+                Flag(
+                    code="DESIGN_ASSUMPTION",
+                    message=f"Not given by the person, assumed: {text}",
+                    severity="review",
+                    target=source.model_copy(update={"handle": f"assumptions[{i}]"}),
+                )
+            )
+        if pack.illustrative:
+            flags.append(
+                Flag(
+                    code="ILLUSTRATIVE_SETTINGS",
+                    message="Wall, door, window and storey sizes come from illustrative pack settings, not a "
+                    "building code (OD-80)",
+                    severity="info",
+                    target=pack.locator(),
+                )
+            )
+        write = self.store.write
+        plan_uri = write(req.run_id, self.name, "floor_plan.json", plan.model_dump_json().encode())
+        dxf_uri = write(req.run_id, self.name, "plan.dxf", dxf)
+        model_uri = write(req.run_id, self.name, "plan_model.json", mesh.model_dump_json().encode())
+        sources = [source, pack.locator()]
+        outputs = [
+            Artifact(kind="floor_plan", uri=plan_uri, schema_version=SCHEMA_VERSION, sources=sources),
+            Artifact(kind="dxf", uri=dxf_uri, schema_version="file", sources=sources),
+            Artifact(kind="plan_model", uri=model_uri, schema_version="mesh", sources=sources),
+        ]
+        stopping = [f for f in flags if f.severity != "info"]
+        metrics = {
+            "quantities": quantities(plan),
+            "pack": {"name": pack.path.parent.name, "sha256": pack.sha256, "illustrative": pack.illustrative},
+            "seconds": round(time.perf_counter() - started, 4),
+        }
+        return BlockResult(
+            run_id=req.run_id,
+            status="needs_review" if stopping else "ok",
+            outputs=outputs,
+            flags=flags,
+            metrics=metrics,
+        )
+
+    def _failed(self, req: BlockRequest, code: str, message: str) -> BlockResult:
+        return BlockResult(
+            run_id=req.run_id,
+            status="failed",
+            outputs=[],
+            flags=[Flag(code=code, message=message, severity="block")],
+            metrics={},
+        )
+
+
+def plan_of(data: bytes) -> FloorPlan:
+    return FloorPlan.model_validate_json(data)

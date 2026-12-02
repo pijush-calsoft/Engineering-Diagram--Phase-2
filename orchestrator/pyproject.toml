@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "edp-b1-parser",
     "edp-catalogue",
+    "edp-floorplan",
     "edp-contracts",
     "edp-fabric",
     "edp-gateway",
@@ -30,3 +31,4 @@ edp-fabric = { workspace = true }
 edp-catalogue = { workspace = true }
 edp-b1-parser = { workspace = true }
 edp-gateway = { workspace = true }
+edp-floorplan = { workspace = true }

@@ -4,6 +4,7 @@
     # via
     #   edp
     #   edp-eval
+    #   edp-floorplan
     #   edp-orchestrator
 -e ./blocks/b2_interpretation
     # via
@@ -30,6 +31,10 @@
     # via edp
 -e ./blocks/b8_report
     # via edp
+-e ./blocks/floorplan
+    # via
+    #   edp
+    #   edp-orchestrator
 -e ./contracts
     # via
     #   edp
@@ -44,6 +49,7 @@
     #   edp-catalogue
     #   edp-eval
     #   edp-fabric
+    #   edp-floorplan
     #   edp-gateway
     #   edp-kit
     #   edp-mcp
@@ -70,6 +76,7 @@
     #   edp-b7-surrogate
     #   edp-b8-report
     #   edp-eval
+    #   edp-floorplan
     #   edp-orchestrator
 -e ./platform/gateway
     # via
@@ -78,6 +85,7 @@
     #   edp-b8-report
     #   edp-catalogue
     #   edp-eval
+    #   edp-floorplan
     #   edp-orchestrator
 -e ./platform/kit
     # via
@@ -92,6 +100,7 @@
     #   edp-b8-report
     #   edp-catalogue
     #   edp-fabric
+    #   edp-floorplan
     #   edp-mcp
     #   edp-orchestrator
 -e ./scripts/ci
@@ -220,6 +229,7 @@ ezdxf==1.4.5
     #   cadquery
     #   edp-b1-parser
     #   edp-eval
+    #   edp-floorplan
 fastapi==0.165.0
     # via
     #   edp-kit
@@ -515,6 +525,7 @@ pydantic==2.14.4
     #   edp-b8-report
     #   edp-contracts
     #   edp-eval
+    #   edp-floorplan
     #   edp-gateway
     #   edp-mcp
     #   fastapi
