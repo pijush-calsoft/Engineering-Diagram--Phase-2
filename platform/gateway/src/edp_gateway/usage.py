@@ -8,6 +8,7 @@ keeping client content in the log (plan §4.1 Guardrails: "PII redaction on prom
 
 import json
 import sqlite3
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,7 @@ class UsageLog:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path, check_same_thread=False)
+        self._lock = threading.Lock()  # blocks may call the gateway from several threads
         self._db.execute(_SCHEMA)
         have = {r[1] for r in self._db.execute("PRAGMA table_info(calls)")}
         for name, sql_type in _ADDED_COLUMNS.items():
@@ -81,13 +83,15 @@ class UsageLog:
         row["redactions"] = json.dumps(rec.redactions, sort_keys=True)
         row["flags"] = json.dumps(rec.flags)
         cols = ", ".join(row)
-        self._db.execute(
-            f"INSERT INTO calls ({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values())
-        )
-        self._db.commit()
+        with self._lock:
+            self._db.execute(
+                f"INSERT INTO calls ({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values())
+            )
+            self._db.commit()
 
     def spent_usd(self) -> float:
-        (total,) = self._db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM calls").fetchone()
+        with self._lock:
+            (total,) = self._db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM calls").fetchone()
         return float(total)
 
     def calls(self) -> list[dict[str, Any]]:

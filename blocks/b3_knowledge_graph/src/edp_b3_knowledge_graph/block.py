@@ -2,7 +2,8 @@
 
 Takes the run's geometry (for the title block) and design graph. Looks up similar parts
 already in the graph, corroborates low-confidence values, then adds this drawing to the
-graph. Output: a ``similar_parts`` artifact with the similar revisions and every
+graph, keeping only fields read at or above the confidence threshold (OD-54,
+``edp_b3_knowledge_graph.graph``). Output: a ``similar_parts`` artifact with the similar revisions and every
 corroboration with its evidence. Values it cannot settle are flagged for a person
 (plan principle 3), which pauses the run.
 """
@@ -68,11 +69,22 @@ class KnowledgeGraph:
             rid, part_number, revision = revision_id(title, drawing)
             similar = similar_parts(self.graph, graph, exclude=rid, top=TOP_SIMILAR)
             corroborations = corroborate(self.graph, graph, similar, part_number)
-            ingest(self.graph, graph, title, drawing)
+            confirmed = [(c.parameter, c.confidence) for c in corroborations if c.status == "resolved"]
+            stored = ingest(self.graph, graph, title, drawing, confirmed=confirmed)
+            if stored.revision_id is None:
+                flags.append(
+                    Flag(
+                        code="KG_NOT_STORED",
+                        severity="info",
+                        target=drawing,
+                        message=f"not added to the knowledge graph: {stored.reason}",
+                    )
+                )
             for c in corroborations:
                 flags.append(self._flag(c.status, c.parameter, c.value, len(c.evidence), drawing))
             body = {
                 "part": {"revision_id": rid, "part_number": part_number, "revision": revision},
+                "stored": stored.model_dump(mode="json"),
                 "similar": [s.model_dump(mode="json") for s in similar],
                 "corroborations": [c.model_dump(mode="json") for c in corroborations],
             }
@@ -84,6 +96,8 @@ class KnowledgeGraph:
             )
             metrics[art.uri] = {
                 "similar": len(similar),
+                "stored": stored.revision_id is not None,
+                "dropped_low_confidence": len(stored.dropped),
                 "corroborations": {
                     s: sum(c.status == s for c in corroborations)
                     for s in ("resolved", "conflict", "no_evidence")

@@ -70,15 +70,16 @@ def test_ingest_builds_part_revision_material_features(families):
     path = next(families.glob("fam-iso-plate-000A.dxf"))
     geometry, graph, loc = read(path)
     s = SqliteGraphStore(":memory:")
-    rid = ingest(s, graph, geometry.title_block, loc)
-    assert rid.startswith("rev:EDP-FAM-000@A@")
+    stored = ingest(s, graph, geometry.title_block, loc)
+    rid = stored.revision_id
+    assert rid is not None and rid.startswith("rev:EDP-FAM-000@A@")
     assert [n.id for n in s.out("part:EDP-FAM-000", HAS_REVISION)] == [rid]
     assert s.out(rid, MADE_OF)[0].props["name"] == geometry.title_block.material.value
     feats = s.out(rid, HAS_FEATURE)
     assert feats and all(f.label == FEATURE for f in feats)
     hole = next(f for f in feats if f.props["type"] == "hole")
     assert hole.props["params"]["diameter"]["sources"][0]["file_id"] == loc.file_id
-    assert ingest(s, graph, geometry.title_block, loc) == rid and len(s.nodes(REVISION)) == 1
+    assert ingest(s, graph, geometry.title_block, loc).revision_id == rid and len(s.nodes(REVISION)) == 1
 
 
 def test_similarity_ranks_revisions_above_other_parts(families):
@@ -167,3 +168,34 @@ def test_suite_meets_targets_and_can_fail(families, tmp_path):
             lb.model_copy(update={"group": f"solo-{lb.id}"}).model_dump_json()
         )
     assert run(tmp_path)["recall_at_3"] == 0.0
+
+
+def test_only_fields_at_or_above_the_confidence_threshold_are_stored(families):
+    geometry, graph, loc = read(families / "fam-iso-plate-000C.dxf")  # one value taken from geometry (0.7)
+    tb = geometry.title_block
+    s = SqliteGraphStore(":memory:")
+    stored = ingest(s, graph, tb, loc, threshold=0.9)
+    assert stored.revision_id and stored.dropped and all(d.endswith(".diameter") for d in stored.dropped)
+    params = [f.props["params"] for f in s.out(stored.revision_id, HAS_FEATURE)]
+    assert all(p["confidence"] >= 0.9 for ps in params for p in ps.values())
+
+    # A value that corroboration confirmed at 0.9 is stored after all.
+    s2 = SqliteGraphStore(":memory:")
+    confirmed = [(d, 0.9) for d in stored.dropped]
+    assert ingest(s2, graph, tb, loc, threshold=0.9, confirmed=confirmed).dropped == []
+
+    # A part number read below the threshold keeps the whole run out of the graph.
+    weak = tb.model_copy(
+        update={
+            "part_number": tb.part_number.model_copy(
+                update={"locator": tb.part_number.locator.model_copy(update={"confidence": 0.6})}
+            )
+        }
+    )
+    s3 = SqliteGraphStore(":memory:")
+    out = ingest(s3, graph, weak, loc, threshold=0.9)
+    assert out.revision_id is None and "below 0.9" in (out.reason or "") and s3.nodes(REVISION) == []
+    assert (
+        ingest(s3, graph, tb.model_copy(update={"part_number": None}), loc).reason
+        == "no part number was read"
+    )

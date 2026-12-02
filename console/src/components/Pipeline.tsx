@@ -1,10 +1,9 @@
-import { Handle, type Node, type NodeProps, Position, ReactFlow } from "@xyflow/react";
-import { useMemo } from "react";
 import type { BlockInfo, BlockState } from "../types";
 
-// Pipeline map (plan Phase 1 "pipeline map with live block status", §4.3 React Flow), drawn as a
-// strip across the top so the drawing gets the width. Names and outputs from plan §2.1.
-const BLOCK_META: Record<string, { title: string; output: string }> = {
+// Pipeline progress (plan Phase 1 "pipeline map with live block status"). Drawn as a stepper:
+// the blocks that are built come first and read as the live pipeline; planned (stub) blocks are
+// grouped after them, muted, so a "Done" on a stub is never mistaken for real work.
+export const BLOCK_META: Record<string, { title: string; output: string }> = {
   b1_parser: { title: "Drawing parser", output: "geometry" },
   b2_interpretation: { title: "Interpretation", output: "design graph" },
   b3_knowledge_graph: { title: "Knowledge graph", output: "similar parts" },
@@ -28,75 +27,72 @@ const STATE_TEXT: Record<BlockState, string> = {
   failed: "Failed",
 };
 
-type BlockNodeData = { index: number; info: BlockInfo; state: BlockState; flags: number };
-type BlockNode = Node<BlockNodeData, "block">;
+type Step = { index: number; info: BlockInfo; state: BlockState; flags: number };
 
-function BlockCard({ data }: NodeProps<BlockNode>) {
-  const meta = BLOCK_META[data.info.name] ?? { title: data.info.name, output: "" };
+function StepIcon({ step }: { step: Step }) {
+  if (step.state === "running") return <span className="step-icon spinner" aria-hidden="true" />;
+  // A stub "completes" instantly; showing a tick would suggest real work, so stubs keep their number.
+  const glyph = !step.info.real
+    ? String(step.index)
+    : step.state === "done" ? "✓" : step.state === "review" ? "!" : step.state === "failed" ? "×" : String(step.index);
   return (
-    <div
-      className={`block-card state-${data.state}`}
-      aria-label={`${data.index}. ${meta.title}: ${STATE_TEXT[data.state]}${data.flags ? `, ${data.flags} flags` : ""}`}
-      title={`Produces ${meta.output}${data.info.real ? "" : " (stub: not built yet)"}`}
-    >
-      <Handle type="target" position={Position.Left} isConnectable={false} />
-      <span className="block-index">{data.index}</span>
-      <span className="block-title">{meta.title}</span>
-      <span className="block-state">
-        {STATE_TEXT[data.state]}
-        {!data.info.real && <span className="block-stub">stub</span>}
-        {data.flags > 0 && <span className="block-flags">{data.flags}</span>}
-      </span>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
-    </div>
+    <span className="step-icon" aria-hidden="true">
+      {glyph}
+    </span>
   );
 }
 
-const nodeTypes = { block: BlockCard };
-const COL = 178;
+function StepItem({ step }: { step: Step }) {
+  const meta = BLOCK_META[step.info.name] ?? { title: step.info.name, output: "" };
+  const stub = !step.info.real;
+  return (
+    <li className={`step state-${step.state} ${stub ? "is-stub" : ""}`}>
+      <div
+        className="step-body"
+        aria-label={`${step.index}. ${meta.title}: ${STATE_TEXT[step.state]}${step.flags ? `, ${step.flags} flags` : ""}`}
+        title={`Produces ${meta.output}${stub ? " (planned: not built yet)" : ""}`}
+      >
+        <StepIcon step={step} />
+        <span className="step-text">
+          <span className="step-title">{meta.title}</span>
+          <span className="step-state">
+            {stub ? "Planned" : STATE_TEXT[step.state]}
+            {step.flags > 0 && <span className="step-flags">{step.flags}</span>}
+          </span>
+        </span>
+      </div>
+    </li>
+  );
+}
 
 type Props = { blocks: BlockInfo[]; states: Record<string, BlockState>; flags: Record<string, number> };
 
 export function Pipeline({ blocks, states, flags }: Props) {
-  const nodes = useMemo<BlockNode[]>(
-    () =>
-      blocks.map((info, i) => ({
-        id: info.name,
-        type: "block",
-        position: { x: i * COL, y: 0 },
-        data: { index: i + 1, info, state: states[info.name] ?? "waiting", flags: flags[info.name] ?? 0 },
-        draggable: false,
-        selectable: false,
-      })),
-    [blocks, states, flags],
-  );
-  const edges = useMemo(
-    () =>
-      blocks.slice(1).map((b, i) => ({
-        id: `${blocks[i].name}-${b.name}`,
-        source: blocks[i].name,
-        target: b.name,
-        className: states[b.name] && states[b.name] !== "waiting" ? "edge-reached" : "",
-      })),
-    [blocks, states],
-  );
+  const steps: Step[] = blocks.map((info, i) => ({
+    index: i + 1,
+    info,
+    state: states[info.name] ?? "waiting",
+    flags: flags[info.name] ?? 0,
+  }));
+  const built = steps.filter((s) => s.info.real);
+  const planned = steps.filter((s) => !s.info.real);
   return (
     <nav className="pipeline" aria-label="Pipeline, in run order">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.02 }}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        panOnDrag={false}
-        zoomOnScroll={false}
-        zoomOnPinch={false}
-        zoomOnDoubleClick={false}
-        preventScrolling={false}
-      />
+      <ol className="steps steps-built">
+        {built.map((s) => (
+          <StepItem key={s.info.name} step={s} />
+        ))}
+      </ol>
+      {planned.length > 0 && (
+        <div className="steps-planned">
+          <span className="steps-planned-label">Planned, not built yet</span>
+          <ol className="steps">
+            {planned.map((s) => (
+              <StepItem key={s.info.name} step={s} />
+            ))}
+          </ol>
+        </div>
+      )}
     </nav>
   );
 }

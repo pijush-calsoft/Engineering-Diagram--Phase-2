@@ -155,3 +155,26 @@ Cost: 1.97 USD for 20 pages, about 4,800 input and 2,300 output tokens per page;
 - Line and circle detection (plan), so block 2 can find features on scans.
 - GD&T frames and symbols.
 - Calibration of the model's confidences (task 5); title-block masking for client scans (OD-51).
+
+## 10. Scan tiling (2026-11-26)
+
+Owner: "reading scans in tiles ... choose whatever best". Cause found first: the API's high-detail mode reduces an image's shorter side to 768 pixels, so a 2127 x 950 scan was read at 0.81 scale and its 15-pixel text at about 12 pixels.
+
+Built in `edp_b1_parser.scan`: one page call (`scan-page-1`) for title block, notes and units; dimensions from a grid of tiles of about 768 page pixels, each widened by 96 pixels and enlarged so its shorter side is 768 (`scan-tile-2`), read in parallel. A tile keeps only values whose centre lies in its own cell, so overlaps never double-count. Pages that fit in one tile keep the single call. The gateway's usage log is now thread-safe.
+
+| Run (same 20 synthetic scans) | Dimension F1 | Title block | Locators | ECE | Cost |
+|---|---|---|---|---|---|
+| Single call (before) | 0.797 | 0.958 | 1.0 | 0.078 | 1.97 USD |
+| Tiles, prompt `scan-tile-1` | 0.810 | 0.942 | 1.0 | 0.071 | 3.53 USD |
+| Tiles, prompt `scan-tile-2` | **0.841** | 0.950 | 1.0 | 0.052 | 3.36 USD |
+| Plan target (scans) | >= 0.85 | >= 0.92 | 100 % | <= 0.08 | |
+
+**Dimension F1 is still below target (0.841 vs 0.85).** What changed and what remains:
+
+- Positions: tiled boxes land within about 10 pixels of the text, against 20 to 36 before.
+- `scan-tile-1` dropped the leading decimal point of ASME inch values (".591" read as 591); `scan-tile-2` tells the model ASME writes decimals without a leading zero. ASME drawings now score 85 of 88 values; ISO 63 of 90.
+- Remaining ISO errors: decimals inside a number lost ("6.6" read as 6); a "9" crossed by its leader line read as "8" (in these test drawings the diameter text sits on the leader, and at 15 pixels the line closes the 9); and some rotated values whose boxes sit 25 to 30 pixels from the truth point, at the edge of the two-text-height match. The match rule was not changed to reach the target.
+- Run-to-run variation of the model is visible: one scan scored 6 of 8 and 3 of 8 in two runs with the same prompt.
+- Cost per page rose from about 0.10 to 0.17 USD (OD-53).
+
+Options to close the gap (owner choice): scan at a higher resolution (the synthetic set uses 150 DPI, a starting choice, OD-52; scanners commonly offer more); read low-confidence values a second time; or accept the scan path as is for the POC.

@@ -13,6 +13,10 @@ Takes the run's `geometry` (for the title block) and `design_graph`. Finds simil
 | 3 | Similar-part search: text embeddings + trimesh shape descriptors | Deterministic descriptor from the design graph: feature counts, overall dimensions and feature parameters in mm; equal-weight score | Embeddings: OD-42. Shape descriptors: 3D input (STEP/STL path, Phase 2) |
 | 4 | Corroboration with evidence and locators | Low-confidence values (`geometry_only`) checked against similar parts; evidence keeps the other drawing's locators | |
 
+## What is stored (OD-54)
+
+Only fields read at or above `EDP_KG_MIN_CONFIDENCE` (0.9, the confidence plan Phase 3 treats as trusted) enter the graph. A run whose part number is missing or below it is compared with the graph but not added, and flagged `KG_NOT_STORED`. Revision and material below it are left out; so is each feature parameter, unless corroboration confirmed it at or above the threshold. The `similar_parts` artifact records what was stored and what was left out.
+
 ## How corroboration decides
 
 - Evidence is the same feature (same type, closest in its other parameters) in a similar part, used only where that part dimensioned it.

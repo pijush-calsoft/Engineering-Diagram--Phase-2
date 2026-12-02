@@ -12,12 +12,22 @@ need 3D input. Until then the descriptor is built from the design graph itself:
 - overall (part-level) dimensions in mm, sorted,
 - each feature type's parameter values in mm, sorted.
 
+**What may enter the graph (OD-54, owner decision 2026-11-25: "only fields above a confidence").**
+A run is stored only when its part number was read at or above ``MIN_CONFIDENCE``; otherwise it
+is still compared with the graph but not added (so misread or unnamed parts do not pollute it).
+The revision and material are kept only at or above it, and so is each feature parameter, unless
+corroboration confirmed it at or above it. The threshold is ``EDP_KG_MIN_CONFIDENCE``; its value
+0.9 is the confidence the plan treats as trusted ("none resolved wrongly above 0.9 confidence",
+plan Phase 3 exit criteria).
+
 Score = mean of three similarities, each in [0, 1]: counts (1 - L1 / total), overall
 dimensions and feature parameters (mean of ``1 - |a - b| / max(a, b)`` over values aligned
 by sort order; a missing value scores 0). Equal weights are a starting choice, measured by
 the top-3 recall target (plan Phase 3 exit criteria).
 """
 
+import os
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import BaseModel
@@ -39,6 +49,19 @@ from edp_b3_knowledge_graph.store import (
 from edp_contracts import SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.geometry import TitleBlock
+
+MIN_CONFIDENCE = 0.9  # plan Phase 3 exit criteria; OD-54
+
+
+def min_confidence() -> float:
+    value = os.environ.get("EDP_KG_MIN_CONFIDENCE", "").strip()
+    return float(value) if value else MIN_CONFIDENCE
+
+
+class Ingested(BaseModel):
+    revision_id: str | None  # None: nothing stored
+    reason: str | None = None  # why the run was not stored
+    dropped: list[str] = []  # fields and parameters left out for low confidence
 
 
 class Similar(BaseModel):
@@ -101,8 +124,30 @@ def revision_id(title: TitleBlock | None, drawing: SourceLocator) -> tuple[str, 
     return f"rev:{part_number}@{rev or '-'}@{drawing.file_id[:16]}", part_number, rev
 
 
-def ingest(store: GraphStore, graph: DesignGraph, title: TitleBlock | None, drawing: SourceLocator) -> str:
-    """Add or update one drawing's part, revision, material and features. Returns the revision id."""
+def ingest(
+    store: GraphStore,
+    graph: DesignGraph,
+    title: TitleBlock | None,
+    drawing: SourceLocator,
+    threshold: float | None = None,
+    confirmed: Iterable[tuple[str, float]] = (),
+) -> Ingested:
+    """Add or update one drawing's part, revision, material and features, keeping only fields
+    read at or above ``threshold`` (default ``min_confidence()``). ``confirmed`` gives
+    (parameter id, confidence) pairs that corroboration settled."""
+    limit = min_confidence() if threshold is None else threshold
+    pn = title.part_number if title else None
+    if pn is None or not pn.value:
+        return Ingested(revision_id=None, reason="no part number was read")
+    if pn.locator.confidence < limit:
+        return Ingested(
+            revision_id=None,
+            reason=f"part number {pn.value!r} read at confidence {pn.locator.confidence:g}, below {limit:g}",
+        )
+    dropped: list[str] = []
+    if title and title.revision and title.revision.value and title.revision.locator.confidence < limit:
+        dropped.append("revision")
+        title = title.model_copy(update={"revision": None})
     rid, part_number, rev = revision_id(title, drawing)
     part_id = f"part:{part_number}"
     store.upsert_node(Node(id=part_id, label=PART, props={"part_number": part_number}))
@@ -117,7 +162,9 @@ def ingest(store: GraphStore, graph: DesignGraph, title: TitleBlock | None, draw
     drawing_id = f"drawing:{drawing.file_id}@{drawing.version}"
     store.upsert_node(Node(id=drawing_id, label=DRAWING, props={"locator": drawing.model_dump(mode="json")}))
     store.upsert_edge(Edge(source=rid, relation=FROM_DRAWING, target=drawing_id))
-    if title and title.material and title.material.value:
+    if title and title.material and title.material.value and title.material.locator.confidence < limit:
+        dropped.append("material")
+    elif title and title.material and title.material.value:
         mid = f"material:{title.material.value}"
         store.upsert_node(Node(id=mid, label=MATERIAL, props={"name": title.material.value}))
         store.upsert_edge(
@@ -128,22 +175,28 @@ def ingest(store: GraphStore, graph: DesignGraph, title: TitleBlock | None, draw
                 props={"source": title.material.locator.model_dump(mode="json")},
             )
         )
+    settled = dict(confirmed)
     nodes = {n.id: n for n in graph.nodes}
     for f in (n for n in graph.nodes if n.kind == "feature"):
         params = {}
         for e in (e for e in graph.edges if e.source == f.id):
             p = nodes[e.target]
+            confidence = max(p.attributes.get("confidence", 1.0), settled.get(p.id, 0.0))
+            if confidence < limit:
+                dropped.append(p.id)
+                continue
             params[p.attributes["name"]] = {
                 "value": p.attributes["value"],
                 "unit": p.attributes.get("unit"),
                 "value_mm": p.attributes.get("value_mm"),
                 "association": p.attributes.get("association"),
+                "confidence": confidence,
                 "sources": [s.model_dump(mode="json") for s in p.sources],
             }
         fid = f"{rid}/{f.id}"
         store.upsert_node(Node(id=fid, label=FEATURE, props={"type": f.feature_type, "params": params}))
         store.upsert_edge(Edge(source=rid, relation=HAS_FEATURE, target=fid))
-    return rid
+    return Ingested(revision_id=rid, dropped=dropped)
 
 
 def similar_parts(store: GraphStore, graph: DesignGraph, exclude: str | None, top: int) -> list[Similar]:

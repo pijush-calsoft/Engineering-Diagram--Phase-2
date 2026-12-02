@@ -5,7 +5,7 @@ import { Chat } from "./components/Chat";
 import { DesignChat } from "./components/DesignChat";
 import { FloorPlanView } from "./components/FloorPlanView";
 import { Inspector, type Selection } from "./components/Inspector";
-import { Pipeline } from "./components/Pipeline";
+import { BLOCK_META, Pipeline } from "./components/Pipeline";
 import { PlanPanel } from "./components/PlanPanel";
 import { type DesignResults, Results } from "./components/Results";
 import { ReviewQueue } from "./components/ReviewQueue";
@@ -63,6 +63,41 @@ function stateFromEvent(e: RunEvent): BlockState | null {
   return null;
 }
 
+// Plain-language event lines for the activity timeline.
+const EVENT_TEXT: Record<string, string> = {
+  "run.planned": "Run planned",
+  "run.block.started": "Started",
+  "run.block.completed": "Finished",
+  "run.block.failed": "Failed",
+  "catalogue.lineage.recorded": "Lineage recorded",
+  "review.requested": "Review requested",
+  "review.decided": "Review decided",
+};
+const STATUS_TEXT: Record<string, string> = { ok: "ok", needs_review: "needs review", failed: "failed" };
+
+function eventKind(e: RunEvent): string {
+  if (e.subject === "run.block.failed" || e.payload.status === "failed") return "bad";
+  if (e.payload.status === "needs_review" || e.subject.startsWith("review")) return "warn";
+  if (e.subject === "run.block.completed") return "ok";
+  if (e.subject === "run.block.started") return "run";
+  return "info";
+}
+
+// Group samples by file type for the dropdown.
+const SAMPLE_GROUP: Record<string, string> = {
+  dxf: "DXF drawings",
+  dwg: "DWG drawings",
+  pdf: "PDF drawings",
+  png: "Scans",
+  jpg: "Scans",
+  tif: "Scans",
+  step: "STEP models",
+  stp: "STEP models",
+  iges: "IGES models",
+  igs: "IGES models",
+  stl: "STL meshes",
+};
+
 function money(usd: number): string {
   return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 }
@@ -96,6 +131,8 @@ export function App() {
   const [surface, setSurface] = useState<"drawing" | "model">("drawing");
   const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
+  const [runsOpen, setRunsOpen] = useState(true);
+  const [dragging, setDragging] = useState(false);
   const loaded = useRef<Set<string>>(new Set());
   const stopWatch = useRef<() => void>(() => undefined);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -411,35 +448,105 @@ export function App() {
     </table>
   );
 
+  // One quick-start sample per file type, so the start screen shows what the platform reads.
+  const quickSamples = useMemo(() => {
+    const seen = new Set<string>();
+    return samples.filter((s) => {
+      const ext = s.split(".").pop()?.toLowerCase() ?? "";
+      if (seen.has(ext)) return false;
+      seen.add(ext);
+      return true;
+    }).slice(0, 4);
+  }, [samples]);
+
   const empty = runId ? (
-    <p>Reading {view?.upload?.filename ?? "the file"}…</p>
+    <div className="loading">
+      <span className="spinner" aria-hidden="true" />
+      <p>Reading {view?.upload?.filename ?? "the file"}…</p>
+    </div>
   ) : (
     <div className="welcome">
       <h2>Read a drawing, or design a floor plan</h2>
       <p>
-        Run a sample or upload a DXF, DWG, PDF, scan, STEP or STL file. The platform reads it, recognises its features and
-        traces every value back to where it came from.
+        The platform reads the file, recognises its features and traces every value back to where it came from on the drawing.
       </p>
-      <p>
-        Or choose <strong>Design a floor plan</strong> and describe the rooms you need: the platform lays the plan out,
-        draws it and builds a 3D model, and you change it by asking.
-      </p>
+      <button className="dropzone" onClick={() => fileInput.current?.click()}>
+        <span className="dropzone-icon" aria-hidden="true">
+          ⇪
+        </span>
+        <span className="dropzone-title">Drop a file here, or click to browse</span>
+        <span className="dropzone-formats">DXF · DWG · PDF · Scan · STEP · IGES · STL</span>
+      </button>
+      {quickSamples.length > 0 && (
+        <div className="quick">
+          <span className="quick-label">Or try a sample</span>
+          <div className="quick-list">
+            {quickSamples.map((s) => (
+              <button key={s} className="quick-item" onClick={() => begin(() => api.runSample(s))}>
+                <span className={`kind-badge kind-${s.split(".").pop()?.toLowerCase()}`}>{s.split(".").pop()?.toUpperCase()}</span>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="welcome-note">Use samples or internal drawings. Do not upload client drawings to this proof of concept.</p>
+      <div className="quick">
+        <span className="quick-label">Or design a floor plan</span>
+        <div className="quick-list">
+          <button className="quick-item" onClick={startDesign}>
+            <span className="kind-badge kind-plan">PLAN</span>
+            Describe the rooms you need; change the plan by asking
+          </button>
+        </div>
+      </div>
     </div>
   );
+
+  const nonInfoFlags = flags.filter((f) => f.severity !== "info").length;
+  const infoFlags = flags.length - nonInfoFlags;
+  const stateKey = view ? (view.running ? "running" : view.status.state) : runId ? "unknown" : "";
+  const onDrop = (ev: React.DragEvent) => {
+    ev.preventDefault();
+    setDragging(false);
+    const f = ev.dataTransfer.files?.[0];
+    if (f) begin(() => api.upload(f));
+  };
 
   return (
     <div className="app">
       <header className="masthead">
-        <h1>Engineering Diagram Platform</h1>
+        <div className="brand">
+          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="2" y="2" width="28" height="28" rx="7" />
+            <path d="M9 10h14M9 16h14M9 22h8M21 20l2 2 4-5" />
+          </svg>
+          <h1>Engineering Diagram Platform</h1>
+          <span className="tag">POC</span>
+        </div>
         <div className="controls">
           {samples.length > 0 && (
             <>
               <label htmlFor="sample">Sample</label>
-              <select id="sample" value={sample} onChange={(e) => setSample(e.target.value)}>
-                {samples.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
+              <div className="select-wrap">
+                <select id="sample" value={sample} onChange={(e) => setSample(e.target.value)}>
+                  {Object.entries(
+                    samples.reduce<Record<string, string[]>>((acc, s) => {
+                      const g = SAMPLE_GROUP[s.split(".").pop()?.toLowerCase() ?? ""] ?? "Other files";
+                      (acc[g] ??= []).push(s);
+                      return acc;
+                    }, {}),
+                  ).map(([group, items]) => (
+                    <optgroup key={group} label={group}>
+                      {items.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
               <button onClick={() => begin(() => api.runSample(sample))} disabled={!sample}>
                 Run sample
               </button>
@@ -528,17 +635,57 @@ export function App() {
         </div>
       )}
 
-      <Pipeline blocks={shownBlocks} states={states} flags={flagCounts} />
+      <section className="runbar" aria-label="Current run">
+        {runId ? (
+          <div className="runbar-info">
+            <span className="runbar-file">{view?.upload?.filename ?? view?.design?.title ?? "Starting…"}</span>
+            {isPlan ? (
+              <span className="kind-badge kind-plan">FLOOR PLAN</span>
+            ) : (
+              view?.upload?.kind && <span className="kind-badge">{view.upload.kind.toUpperCase()}</span>
+            )}
+            <span className={`status-chip status-${stateKey}`}>{runState}</span>
+            {nonInfoFlags > 0 && <span className="chip chip-warn">{nonInfoFlags} to review</span>}
+            {infoFlags > 0 && <span className="chip">{infoFlags} notes</span>}
+            {runs.find((r) => r.run_id === runId)?.data_class === "client" && (
+              <span className="chip chip-danger">Client data</span>
+            )}
+          </div>
+        ) : (
+          <div className="runbar-info">
+            <span className="runbar-file quiet">No run open</span>
+          </div>
+        )}
+        <Pipeline blocks={shownBlocks} states={states} flags={flagCounts} />
+      </section>
 
-      <main className="workspace">
-        <RunsList
-          runs={runs}
-          current={runId}
-          onOpen={(id) => {
-            setDesigning(false);
-            open(id);
-          }}
-        />
+      <main
+        className={`workspace ${runsOpen ? "" : "runs-collapsed"} ${dragging ? "is-dragging" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!dragging) setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDragging(false);
+        }}
+        onDrop={onDrop}
+      >
+        {runsOpen ? (
+          <RunsList
+            runs={runs}
+            current={runId}
+            onOpen={(id) => {
+              setDesigning(false);
+              open(id);
+            }}
+            onCollapse={() => setRunsOpen(false)}
+          />
+        ) : (
+          <button className="runs-rail" onClick={() => setRunsOpen(true)} aria-label="Show the runs list" title="Show the runs list">
+            <span>»</span>
+            <span className="runs-rail-text">Runs {runs.length}</span>
+          </button>
+        )}
         <div className="middle">
           {isPlan ? (
             <>
@@ -659,6 +806,15 @@ export function App() {
             )}
           </div>
           <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={shownTab !== "read"} className="panel">
+            {!runId && (
+              <div className="panel-empty">
+                <p className="panel-empty-title">Nothing read yet</p>
+                <p className="quiet">
+                  Run a sample or drop a file. Values, features, similar parts and flags appear here, each linked to its place on the
+                  drawing.
+                </p>
+              </div>
+            )}
             <Inspector
               geometry={geometry}
               graph={graph}
@@ -698,21 +854,37 @@ export function App() {
             <Audit runId={runId} view={view} active={shownTab === "audit"} selectedKey={selection?.key ?? null} onTrace={trace} />
           </div>
         </div>
+        {dragging && (
+          <div className="drop-overlay" aria-hidden="true">
+            <span>Drop the file to read it</span>
+          </div>
+        )}
       </main>
 
       <details className="log">
         <summary>
-          Run events <span className="log-count">{events.length}</span>
+          <span className="log-chevron" aria-hidden="true" />
+          <span className="log-title">Run activity</span>
+          <span className="log-count">{events.length}</span>
+          {events.length > 0 && (
+            <span className="log-last">
+              Latest: {EVENT_TEXT[events[events.length - 1].subject] ?? events[events.length - 1].subject}
+              {events[events.length - 1].payload.block &&
+                ` · ${BLOCK_META[events[events.length - 1].payload.block]?.title ?? events[events.length - 1].payload.block}`}
+            </span>
+          )}
         </summary>
         {events.length === 0 ? (
-          <p className="quiet">Events appear here as each block starts and finishes.</p>
+          <p className="log-empty">Each block's start and finish appears here while a run is in progress.</p>
         ) : (
-          <ol>
+          <ol className="timeline">
             {events.map((e) => (
-              <li key={e.seq}>
-                <span className="log-subject">{e.subject}</span>
-                {e.payload.block && <span className="log-block">{e.payload.block}</span>}
-                {e.payload.status && <span className="log-status">{e.payload.status}</span>}
+              <li key={e.seq} className={`tl tl-${eventKind(e)}`}>
+                <span className="tl-dot" aria-hidden="true" />
+                <span className="tl-seq">{e.seq}</span>
+                <span className="tl-text">{EVENT_TEXT[e.subject] ?? e.subject}</span>
+                {e.payload.block && <span className="tl-block">{BLOCK_META[e.payload.block]?.title ?? e.payload.block}</span>}
+                {e.payload.status && <span className={`tl-status st-${e.payload.status}`}>{STATUS_TEXT[e.payload.status] ?? e.payload.status}</span>}
               </li>
             ))}
           </ol>

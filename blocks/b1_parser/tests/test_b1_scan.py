@@ -102,6 +102,12 @@ def gateway(tmp_path: Path) -> tuple[Gateway, FakeVision]:
     return Gateway(cfg, backend=fake), fake
 
 
+@pytest.fixture(autouse=True)
+def one_tile(monkeypatch):
+    """Most tests read the page in one call; the tiling tests below set their own tile size."""
+    monkeypatch.setattr(scan, "TILE_PX", 10_000)
+
+
 def png(img: np.ndarray) -> bytes:
     return cv2.imencode(".png", img)[1].tobytes()
 
@@ -183,3 +189,81 @@ def test_block_sends_scanned_pdfs_to_the_scan_path(tmp_path):
     res, fake = run_block(tmp_path, scanned_pdf(page_image()), "scan.pdf", "synthetic")
     assert res.outputs and len(fake.calls) == 1
     assert not any(f.code == "SCANNED_PDF" for f in res.flags)
+
+
+def test_tiles_cover_the_page_and_own_disjoint_cells(monkeypatch):
+    monkeypatch.setattr(scan, "TILE_PX", 400)
+    grid = scan.tiles(1000, 600)
+    assert len(grid) == 3 * 2
+    assert sum((t.cx1 - t.cx0) * (t.cy1 - t.cy0) for t in grid) == pytest.approx(1000 * 600)
+    inner = grid[0]
+    assert (inner.x0, inner.y0) == (0, 0) and inner.x1 == pytest.approx(
+        1000 / 3 + scan.TILE_OVERLAP_PX, abs=1
+    )
+
+
+class TileVision:
+    """Page call: the title block. Tile call: one dimension at the tile centre and one at its corner."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def complete(self, model, messages, **options):
+        self.calls.append({"messages": messages})
+        if "one part of a scanned" in messages[0]["content"]:
+            body = {
+                "dimensions": [
+                    {
+                        "text": "50",
+                        "value": 50,
+                        "kind": "linear",
+                        "box": {"x0": 0.45, "y0": 0.45, "x1": 0.55, "y1": 0.55},
+                        "confidence": 0.9,
+                    },
+                    {
+                        "text": "7",
+                        "value": 7,
+                        "kind": "linear",
+                        "box": {"x0": 0.0, "y0": 0.0, "x1": 0.04, "y1": 0.04},
+                        "confidence": 0.9,
+                    },
+                ]
+            }
+        else:
+            body = {k: READING[k] for k in ("title_block", "notes", "units")}
+        return Reply(json.dumps(body), model, 100, 50, 0.01, "test")
+
+    def embed(self, model, texts, **options):
+        raise NotImplementedError
+
+
+def test_tiled_reading_keeps_each_value_once_in_its_own_cell(tmp_path, monkeypatch):
+    monkeypatch.setattr(scan, "TILE_PX", 600)
+    fake = TileVision()
+    cfg = GatewayConfig(
+        api_key="k",
+        provider="openai",
+        models={"vision": "v"},
+        embedding_model=None,
+        budget_usd=None,
+        redact_terms=(),
+        timeout_s=None,
+        max_retries=None,
+        data_dir=tmp_path,
+    )
+    geo, _, metrics = scan.parse(
+        png(page_image()), "image", "f", "v", Gateway(cfg, backend=fake), "synthetic"
+    )
+    grid = scan.tiles(W, H)
+    assert len(grid) == 2 and len(fake.calls) == 3 and metrics["pages"][0]["calls"] == 3
+    dims = [e for e in geo.entities if e.kind == "dimension"]
+    # Each tile's centre value lies in its own cell and is kept; the corner value of the second
+    # tile lies in the first tile's cell (overlap) and is dropped there. The first tile's corner
+    # value is at the page corner, inside its own cell, so it is kept.
+    assert sorted(d.data["value"] for d in dims) == [7, 50, 50]
+    centres = sorted(d.data["text_at"][0] for d in dims if d.data["value"] == 50)
+    expected = sorted(((t.x0 + t.x1) / 2) for t in grid)
+    assert centres == pytest.approx(expected, abs=2)
+    assert geo.title_block and geo.title_block.part_number.value == "EDP-1"
+    enlarged = [c for c in fake.calls if "one part" in c["messages"][0]["content"]]
+    assert len(enlarged) == 2
