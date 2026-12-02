@@ -12,6 +12,8 @@ dependencies = [
     "edp-b6-solvers",
     "edp-b8-report",
     "ezdxf>=1.3",
+    "numpy>=2.4.6",
+    "scipy>=1.17.1",
     "pydantic>=2.7,<3",
 ]
 
@@ -20,6 +22,7 @@ fp_design = "edp_floorplan:FloorPlanDesign"
 fp_checks = "edp_floorplan:FloorPlanChecks"
 fp_structure = "edp_floorplan:SlabCheck"
 fp_report = "edp_floorplan:PlanReport"
+fp_read = "edp_floorplan:FloorPlanRead"
 
 [tool.uv.sources]
 edp-contracts = { workspace = true }

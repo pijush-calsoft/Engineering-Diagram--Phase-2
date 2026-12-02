@@ -99,6 +99,7 @@ export function App() {
   const loaded = useRef<Set<string>>(new Set());
   const stopWatch = useRef<() => void>(() => undefined);
   const fileInput = useRef<HTMLInputElement>(null);
+  const planInput = useRef<HTMLInputElement>(null);
 
   const refreshRuns = useCallback(() => {
     api.runs().then(setRuns).catch(() => undefined);
@@ -343,10 +344,11 @@ export function App() {
   const peak = useMemo(() => results.solverRuns?.runs[0]?.max_point_mm ?? null, [results.solverRuns]);
   const stoppedRuns = useMemo(() => runs.filter((r) => r.state === "stopped" && !r.running), [runs]);
   const waiting = queue.length + stoppedRuns.length;
-  const isPlan = view?.pipeline === "floor_plan" || (!runId && designing);
+  const pipeline = view?.pipeline ?? (!runId && designing ? "floor_plan" : "drawing");
+  const isPlan = pipeline.startsWith("floor_plan");
   const shownBlocks = useMemo(
-    () => blocks.filter((b) => (b.pipeline ?? "drawing") === (isPlan ? "floor_plan" : "drawing")),
-    [blocks, isPlan],
+    () => blocks.filter((b) => (b.pipeline ?? "drawing") === pipeline),
+    [blocks, pipeline],
   );
   const planTabs = ["design", "plan", "audit"] as const;
   const drawingTabs = ["read", "check", "ask", "audit"] as const;
@@ -449,6 +451,24 @@ export function App() {
           <button className="secondary" onClick={startDesign}>
             Design a floor plan
           </button>
+          <button className="secondary" onClick={() => planInput.current?.click()}>
+            Upload a floor plan
+          </button>
+          <input
+            ref={planInput}
+            type="file"
+            accept=".dxf"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                setDesigning(false);
+                setTab("plan");
+                begin(() => api.upload(f, "floor_plan_read"));
+              }
+              e.target.value = "";
+            }}
+          />
           <input
             ref={fileInput}
             type="file"

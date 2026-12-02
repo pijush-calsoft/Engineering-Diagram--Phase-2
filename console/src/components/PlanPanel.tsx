@@ -33,10 +33,17 @@ const FLAG_TEXT: Record<string, string> = {
   SIGN_OFF_REQUIRED: "Report needs sign-off",
   ENTRANCE_INTO_ROOM: "Entrance into a room",
   WINDOW_DROPPED: "Window left out",
+  HEIGHTS_ASSUMED: "Heights assumed",
+  UNITS_INFERRED: "Units assumed",
+  LABEL_NOT_IN_ROOM: "Room name outside a room",
+  ROOMS_JOINED: "Two names in one space",
+  UNNAMED_SPACE: "Space with no name",
+  ROOM_NOT_RECTANGULAR: "Room not rectangular",
 };
 
 const STOP_TEXT: Record<string, string> = {
   fp_design: "Review the design",
+  fp_read: "Review the reading",
   fp_checks: "Review the rule checks",
   fp_structure: "Review the slab checks",
   fp_report: "Sign off the report",
@@ -74,7 +81,7 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
   }, [runId, state, hasReport]);
 
   const results = view?.status.results ?? [];
-  const design = results.find((r) => r.block === "fp_design");
+  const design = results.find((r) => r.block === "fp_design" || r.block === "fp_read");
   const q = design?.metrics?.quantities as Quantities | undefined;
   const last = results.at(-1);
   const waiting = state === "awaiting_review" && !view?.running;
@@ -90,6 +97,7 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
     <section className="plan-panel" aria-label="Floor plan">
       <h2>{plan.name}</h2>
       {view?.design && <p className="quiet">Asked for: “{view.design.request}”</p>}
+      {view?.pipeline === "floor_plan_read" && <p className="quiet">Read from {view.upload?.filename}</p>}
       {view?.running && <p className="quiet">Working: {results.length} of 4 steps done…</p>}
 
       {waiting && last && (

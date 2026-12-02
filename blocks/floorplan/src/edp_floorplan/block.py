@@ -16,7 +16,7 @@ import os
 import time
 from pathlib import Path
 
-from edp_contracts import Artifact, BlockRequest, BlockResult, Flag
+from edp_contracts import Artifact, BlockRequest, BlockResult, Flag, SourceLocator
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanBrief
 from edp_floorplan.drawing import write_dxf
 from edp_floorplan.layout import LayoutError, layout
@@ -131,6 +131,82 @@ class FloorPlanDesign:
             outputs=[],
             flags=[Flag(code=code, message=message, severity="block")],
             metrics={},
+        )
+
+
+class FloorPlanRead(FloorPlanDesign):
+    """``fp_read``: an uploaded floor-plan DXF in, the ``floor_plan`` read from it out (phase C; OD-82).
+
+    Every element keeps the drawing's entity handles as source locators. The run stops for a person to
+    review the reading: a plan never gives storey height, slab thickness or door and window heights, so
+    those always come from the pack and are flagged."""
+
+    name = "fp_read"
+    version = "0.1.0"
+    accepts = {"dxf"}
+    produces = {"floor_plan", "plan_model"}
+
+    def run(self, req: BlockRequest) -> BlockResult:
+        from edp_floorplan.pack import load_json
+        from edp_floorplan.read import ReadError, read_dxf
+
+        started = time.perf_counter()
+        arts = [a for a in req.inputs if a.kind == "dxf"]
+        if len(arts) != 1:
+            return self._failed(req, "DRAWING_MISSING", f"expected one dxf input, got {len(arts)}")
+        art = arts[0]
+        source = art.sources[0] if art.sources else None
+        if source is None:
+            return self._failed(req, "DRAWING_UNTRACED", "the drawing has no source locator")
+        pack_name = str(req.params.get("domain_pack") or PACK)
+        try:
+            layout_pack = load_layout(pack_name)
+            reading = load_json(pack_name, "reading.json")
+            result = read_dxf(self.store.read(art.uri), source.file_id, source.version, reading, layout_pack)
+        except PackError as exc:
+            return self._failed(req, "PACK_INVALID", str(exc))
+        except ReadError as exc:
+            return self._failed(req, "PLAN_NOT_READ", str(exc))
+        plan = result.plan
+        elements: list[tuple[str, list[SourceLocator]]] = [(w.id, w.sources) for w in plan.walls]
+        elements += [(o.id, o.sources) for o in plan.openings]
+        elements += [(r.id, r.sources) for r in plan.rooms]
+        plan.drawing_handles = {
+            eid: [h for s in srcs for h in (s.handle or "").split(",") if h and s.file_id == source.file_id]
+            for eid, srcs in elements
+        }
+        mesh = plan_mesh(plan)
+        flags = list(result.flags)
+        if layout_pack.illustrative:
+            flags.append(
+                Flag(
+                    code="ILLUSTRATIVE_SETTINGS",
+                    message="Heights not on the plan come from illustrative pack settings, not a "
+                    "building code "
+                    "(OD-80)",
+                    severity="info",
+                    target=layout_pack.locator(),
+                )
+            )
+        write = self.store.write
+        plan_uri = write(req.run_id, self.name, "floor_plan.json", plan.model_dump_json().encode())
+        model_uri = write(req.run_id, self.name, "plan_model.json", mesh.model_dump_json().encode())
+        sources = [source, reading.locator(), layout_pack.locator()]
+        stopping = [f for f in flags if f.severity != "info"]
+        return BlockResult(
+            run_id=req.run_id,
+            status="needs_review" if stopping else "ok",
+            outputs=[
+                Artifact(kind="floor_plan", uri=plan_uri, schema_version=SCHEMA_VERSION, sources=sources),
+                Artifact(kind="plan_model", uri=model_uri, schema_version="mesh", sources=sources),
+            ],
+            flags=flags,
+            metrics={
+                "read": result.stats,
+                "quantities": quantities(plan),
+                "reading_sha256": reading.sha256,
+                "seconds": round(time.perf_counter() - started, 4),
+            },
         )
 
 

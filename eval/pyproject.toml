@@ -10,6 +10,7 @@ dependencies = [
     "edp-b4-generation",
     "edp-b5-opencad",
     "edp-b6-solvers",
+    "edp-floorplan",
     "edp-contracts",
     "edp-fabric",
     "edp-gateway",
@@ -28,6 +29,7 @@ edp-b1-parser = { workspace = true }
 edp-b4-generation = { workspace = true }
 edp-b5-opencad = { workspace = true }
 edp-b6-solvers = { workspace = true }
+edp-floorplan = { workspace = true }
 edp-fabric = { workspace = true }
 
 [build-system]

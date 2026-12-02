@@ -37,6 +37,7 @@
 -e ./blocks/floorplan
     # via
     #   edp
+    #   edp-eval
     #   edp-orchestrator
 -e ./contracts
     # via
@@ -415,6 +416,7 @@ numpy==2.4.6 ; python_full_version < '3.12'
     #   casadi
     #   contourpy
     #   edp-b7-surrogate
+    #   edp-floorplan
     #   ezdxf
     #   matplotlib
     #   nlopt
@@ -433,6 +435,7 @@ numpy==2.5.5 ; python_full_version >= '3.12'
     #   casadi
     #   contourpy
     #   edp-b7-surrogate
+    #   edp-floorplan
     #   ezdxf
     #   matplotlib
     #   nlopt
@@ -631,12 +634,14 @@ scipy==1.17.1 ; python_full_version < '3.12'
     # via
     #   cadquery
     #   edp-b7-surrogate
+    #   edp-floorplan
     #   salib
     #   scikit-learn
 scipy==1.18.1 ; python_full_version >= '3.12'
     # via
     #   cadquery
     #   edp-b7-surrogate
+    #   edp-floorplan
     #   salib
     #   scikit-learn
 setuptools==84.2.1

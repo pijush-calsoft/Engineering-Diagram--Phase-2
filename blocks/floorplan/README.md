@@ -1,6 +1,6 @@
-# Floor plans: `edp-floorplan` (blocks `fp_design`, `fp_checks`, `fp_structure`, `fp_report`)
+# Floor plans: `edp-floorplan` (blocks `fp_design`, `fp_read`, `fp_checks`, `fp_structure`, `fp_report`)
 
-Design a floor plan through chat, and get the plan, its drawing and a 3D model (OD-79; [ADR-0014](../../docs/adr/0014-floor-plans-and-design-chat.md)). Phases A and B of floor plans; reading floor-plan drawings (phase C) comes next.
+Design a floor plan through chat, and get the plan, its drawing and a 3D model (OD-79; [ADR-0014](../../docs/adr/0014-floor-plans-and-design-chat.md)). Phases A, B and C of floor plans: design by chat, checks and report, and reading floor-plan DXF drawings.
 
 ## How it works
 
@@ -30,6 +30,11 @@ Design a floor plan through chat, and get the plan, its drawing and a 3D model (
    - `fp_report` (`report.py`, `checks_blocks.py`): a fact-checked report (every figure a Run Store claim),
      DOCX and PDF from block 8's writers, ending in a sign-off stop; approving it writes the locked signed copy
      (OD-77).
+
+5. **Reading a floor-plan DXF (phase C)** (`read.py`, block `fp_read`): an upload with
+   `pipeline=floor_plan_read` is read into the same `floor_plan` (layers from `reading.json`; walls from
+   outlines or line pairs; doors from swing arcs; rooms by flood fill from their names), then checked and
+   reported like a designed plan. Heights are not on a plan and are flagged as assumed (OD-82).
 
 ## Layout
 

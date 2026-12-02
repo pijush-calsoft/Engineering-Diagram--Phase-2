@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Direction | Owner, 2026-12-02: create floor plans, not only base plates; create and read; every kind of check; create and edit by chat |
-| Status | **Phases A and B built 2026-12-02**: design through chat, layout, drawing, 3D model, console; room and layout rules, slab check in CalculiX, fact-checked report with sign-off. Phase C (reading floor-plan drawings) not started |
+| Status | **Phases A, B and C built 2026-12-02**: design through chat, layout, drawing, 3D model, console; room and layout rules, slab check in CalculiX, fact-checked report with sign-off; reading floor-plan DXF drawings (PDF and scans not yet) |
 | Decisions | [ADR-0014](../adr/0014-floor-plans-and-design-chat.md) (Proposed), OD-79, OD-80 |
 
 Neither the plan nor the deck describes floor plans, so the scope, schema and phases here are the platform's own (OD-79).
@@ -14,7 +14,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 |---|---|---|
 | A | Design through chat: brief through the Model Gateway, deterministic layout, plan, DXF, 3D model, quantities, console design chat and plan views; each change a new run | **Built 2026-12-02** (scripted model only; live call refused for lack of account credit) |
 | B | Checks: room and layout rules (pack, illustrative until OD-80), slab check in CalculiX (OD-81), a fact-checked report with block 8's writers and sign-off | **Built 2026-12-02** (beams and walls not checked) |
-| C | Read floor-plan drawings (DXF, then PDF and scans) into a `floor_plan`, so phases A's views and B's checks apply to uploaded plans | Not started |
+| C | Read floor-plan drawings (DXF, then PDF and scans) into a `floor_plan`, so phases A's views and B's checks apply to uploaded plans | **DXF built 2026-12-02** (OD-82); PDF and scans not started |
 
 ## 1. Phase A (2026-12-02)
 
@@ -63,8 +63,29 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | Console in the browser pane (`var/fpcheck`, scripted model) | The edited flat stops at the rule checks: adding the study made the bathroom 1.37 m wide, below 1.5 m. The house runs through, signed off by "structural engineer": signed PDF and DOCX links, manifest hash, 50 of 50 rules pass, nine slab panels in CalculiX (smallest margin 12.3); no console errors |
 | Report PDF | Three pages: title, draft line, rows, six sections and the claims table; 56 figures, all traced |
 
+## 3. Phase C (2026-12-02)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| DXF reader: units, layer roles, levels, wall pieces (outlines or line pairs), openings (arcs, window lines), rooms by flood fill snapped to wall faces, sides of walls and openings, entrance; every element cites its entity handles | `blocks/floorplan/src/edp_floorplan/read.py`, `domain_packs/residential/reading.json` |
+| Block `fp_read` and the reading pipeline (`fp_read` -> `fp_checks` -> `fp_structure` -> `fp_report`); upload with `pipeline=floor_plan_read`, `fp-` samples, `/plan.dxf` serves the uploaded drawing, a read plan is not changed through chat (409) | `block.py`, `orchestrator/src/edp_orchestrator/server.py` |
+| Synthetic floor plans in three drawing styles with exact labels; accuracy suite | `eval/src/edp_eval/synth/floorplans.py` (`--floorplans N`), `eval/src/edp_eval/suites/floorplan_read.py` |
+| Console: **Upload a floor plan**, the reading pipeline in the strip, "Review the reading" stop, "Read from" line, read-plan note in the design chat | `console/src/App.tsx`, `api.ts`, `components/PlanPanel.tsx`, `DesignChat.tsx`, `Pipeline.tsx` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_read.py` | Passed: the house read back in all three styles (rooms, areas within 0.1 m², types, openings), every element's handles exist in the drawing, doors join the right rooms and the entrance opens outside, a drawing without a wall layer is refused naming its layers, a room name outside any room is flagged, a 6-drawing synthetic set reads completely, the block writes the plan and stops for review |
+| `uv run pytest orchestrator/tests/test_console_floorplan.py` | 5 passed, including an uploaded DXF read, checked and reported, the uploaded drawing served back, 409 for chat on a read plan, 415 for a non-DXF and 422 for an unknown pipeline |
+| `uv run python -m edp_eval.suites.floorplan_read` | 30 drawings (seed 2026) and 60 held-out drawings (seed 7): all read; footprints and levels right; rooms, doors and windows recall and precision 1.0; area error max 0.06 m² (synthetic data only) |
+| Console in the browser pane | Sample `fp-b-001.dxf` (line-pair walls, metres) read into eight rooms, the reading stop accepted in the page, the rule check then stopped on the bathroom (1.20 m wide, below 1.5 m); 3D view of the read plan |
+
 ### Pending
 
+- PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).
 - Beams, walls, bending, shear and long-term deflection (OD-81); the rules and loads of a chosen code (OD-80).
 
 - A live design-chat run once the OpenAI account has credit; then a short rehearsal of create, change and accept.

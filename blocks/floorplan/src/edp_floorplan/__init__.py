@@ -1,7 +1,7 @@
 """Floor plans (OD-79): design brief to laid-out plan, DXF drawing and 3D model; design chat; rule checks,
 slab checks and a signed-off report (phase B)."""
 
-from edp_floorplan.block import FloorPlanDesign, plan_of
+from edp_floorplan.block import FloorPlanDesign, FloorPlanRead, plan_of
 from edp_floorplan.chat import DesignOutcome, DesignReply, Turn, design_turn
 from edp_floorplan.checks_blocks import FloorPlanChecks, PlanReport, SlabCheck
 from edp_floorplan.drawing import write_dxf
@@ -15,6 +15,7 @@ __all__ = [
     "DesignReply",
     "FloorPlanChecks",
     "FloorPlanDesign",
+    "FloorPlanRead",
     "LayoutError",
     "LayoutPack",
     "PackError",

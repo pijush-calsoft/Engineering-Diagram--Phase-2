@@ -55,7 +55,7 @@ Proposed:
   - a Plan tab with the review stop, the room schedule and totals.
 - The MCP server exposes `fp_design` as a tool, like every registered block (ADR-0012).
 - Phase B (built 2026-12-02) adds blocks `fp_checks`, `fp_structure` and `fp_report` after `fp_design`, with artifact kinds `plan_checks` and `slab_checks` (additive). The report reuses block 8's writers and fact checker (block 8's layout takes an optional title, rows and section names) and ends in the same sign-off and locked signed copy (OD-77). The slab check reuses block 6's CalculiX connector (OD-81).
-- Phase C changes this pipeline. Checks (rules, structure through block 6, a report through block 8) become blocks after `fp_design`. Reading floor-plan drawings becomes a path from block 1 to a `floor_plan`.
+- Phase C (built 2026-12-02) adds a second floor-plan pipeline, `fp_read` -> `fp_checks` -> `fp_structure` -> `fp_report`, on its own orchestrator (`checkpoints_floorplan_read.sqlite`): an uploaded floor-plan DXF is read into the same `floor_plan` contract, so the checks and the report are shared. The reader is code, not a model: layers, geometry and a flood fill (OD-82). Checks (rules, structure through block 6, a report through block 8) become blocks after `fp_design`. Reading floor-plan drawings becomes a path from block 1 to a `floor_plan`.
 
 ## Open items
 

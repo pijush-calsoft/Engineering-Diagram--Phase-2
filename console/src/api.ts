@@ -31,10 +31,12 @@ export const api = {
     fetch(`/api/runs/sample?name=${encodeURIComponent(name)}`, { method: "POST" }).then((r) =>
       json<{ run_id: string }>(r),
     ),
-  upload: (file: File) => {
+  // pipeline "floor_plan_read" reads a floor-plan DXF into a plan (phase C, OD-82).
+  upload: (file: File, pipeline?: string) => {
     const form = new FormData();
     form.append("file", file);
-    return fetch("/api/runs", { method: "POST", body: form }).then((r) => json<{ run_id: string }>(r));
+    const query = pipeline ? `?pipeline=${encodeURIComponent(pipeline)}` : "";
+    return fetch(`/api/runs${query}`, { method: "POST", body: form }).then((r) => json<{ run_id: string }>(r));
   },
   run: (id: string) => fetch(`/api/runs/${id}`).then((r) => json<RunView>(r)),
   artifact: <T>(uri: string) => fetch(`/api/artifact?uri=${encodeURIComponent(uri)}`).then((r) => json<T>(r)),

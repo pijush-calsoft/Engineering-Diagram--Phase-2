@@ -1,0 +1,31 @@
+{
+  "pack": "residential",
+  "file": "reading.json",
+  "illustrative": true,
+  "status": "Starting settings for reading floor-plan DXF drawings (OD-82). Layer names follow common architectural naming plus plain words; extend the lists for a client's layer standard.",
+  "layers": {
+    "wall": ["A-WALL", "A-WALL-EXTR", "A-WALL-INTR", "WALL", "WALLS", "MURO", "MUROS"],
+    "door": ["A-DOOR", "DOOR", "DOORS", "PUERTA", "PUERTAS"],
+    "window": ["A-GLAZ", "A-WIND", "WINDOW", "WINDOWS", "GLAZING", "VENTANA", "VENTANAS"],
+    "room": ["A-AREA-IDEN", "A-ANNO-ROOM", "ROOM", "ROOMS", "ROOM_NAMES", "ROOM-NAMES", "SPACES"],
+    "title": ["A-ANNO-TTLB", "TITLE", "TITLES"]
+  },
+  "room_types": {
+    "living": ["living", "lounge", "sitting", "family room", "studio"],
+    "kitchen": ["kitchen", "kitchenette"],
+    "dining": ["dining"],
+    "bedroom": ["bedroom", "bed room", "bed ", "master"],
+    "bathroom": ["bathroom", "bath", "shower", "en-suite", "ensuite"],
+    "wc": ["wc", "toilet", "w.c.", "cloakroom"],
+    "study": ["study", "office"],
+    "utility": ["utility", "laundry"],
+    "storage": ["store", "storage", "closet", "wardrobe", "pantry"],
+    "hall": ["hall", "corridor", "landing", "lobby", "entrance"],
+    "stair": ["stair"],
+    "garage": ["garage"]
+  },
+  "grid_mm": 50,
+  "wall_thickness_mm": [60, 600],
+  "merge_gap_mm": 3000,
+  "level_gap_mm": 1000
+}

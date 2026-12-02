@@ -40,7 +40,7 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
   // Opening a plan this chat did not just make shows the conversation that led to it.
   useEffect(() => {
     if (!runId || own.current.has(runId)) return;
-    if (view && view.pipeline !== "floor_plan") return;
+    if (!view || view.pipeline !== "floor_plan") return;
     api
       .design(runId)
       .then((history) =>
@@ -93,6 +93,19 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
 
   if (status && !status.available) {
     return <p className="quiet">{status.reason}</p>;
+  }
+  if (view?.pipeline === "floor_plan_read") {
+    return (
+      <section className="chat design-chat" aria-label="Design a floor plan">
+        <p className="quiet">
+          This plan was read from {view.upload?.filename ?? "a drawing"}: change the drawing and upload it again. Changing a
+          read plan through chat comes later (OD-82).
+        </p>
+        <button className="secondary" onClick={fresh}>
+          New design
+        </button>
+      </section>
+    );
   }
   return (
     <section className="chat design-chat" aria-label="Design a floor plan">

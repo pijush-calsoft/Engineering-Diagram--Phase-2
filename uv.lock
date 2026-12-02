@@ -1337,6 +1337,7 @@ dependencies = [
     { name = "edp-b6-solvers" },
     { name = "edp-contracts" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "ezdxf" },
     { name = "opencv-python-headless" },
@@ -1354,6 +1355,7 @@ requires-dist = [
     { name = "edp-b6-solvers", editable = "blocks/b6_solvers" },
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "ezdxf", specifier = ">=1.3" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
@@ -1391,7 +1393,11 @@ dependencies = [
     { name = "edp-gateway" },
     { name = "edp-kit" },
     { name = "ezdxf" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.metadata]
@@ -1404,7 +1410,9 @@ requires-dist = [
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "ezdxf", specifier = ">=1.3" },
+    { name = "numpy", specifier = ">=2.4.6" },
     { name = "pydantic", specifier = ">=2.7,<3" },
+    { name = "scipy", specifier = ">=1.17.1" },
 ]
 
 [[package]]

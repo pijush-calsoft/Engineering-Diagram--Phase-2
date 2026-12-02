@@ -175,3 +175,50 @@ def test_design_chat_errors(env, tmp_path):
     no_key = TestClient(create_app(Console(tmp_path / "other", gateway=keyless)))
     r = no_key.post("/api/designs/chat", json={"message": "a flat"})
     assert r.status_code == 503 and "OPENAI_API_KEY" in r.json()["detail"]
+
+
+def test_an_uploaded_floor_plan_is_read_checked_and_reported(env, tmp_path):
+    from edp_contracts import SourceLocator
+    from edp_contracts.artifacts.floor_plan import PlanBrief
+    from edp_floorplan import layout, load_layout, write_dxf
+
+    c, console, _ = env
+    plan, _ = layout(
+        PlanBrief.model_validate(FLAT), load_layout(), SourceLocator(file_id="x", version="v", confidence=1.0)
+    )
+    drawing, _ = write_dxf(plan)
+    blocks = [b["name"] for b in c.get("/api/blocks").json() if b["pipeline"] == "floor_plan_read"]
+    assert blocks == ["fp_read", "fp_checks", "fp_structure", "fp_report"]
+    started = c.post(
+        "/api/runs", params={"pipeline": "floor_plan_read"}, files={"file": ("flat.dxf", drawing)}
+    )
+    run_id = started.json()["run_id"]
+    view = wait(c, run_id)
+    assert view["pipeline"] == "floor_plan_read" and view["status"]["state"] == "awaiting_review"
+    assert view["status"]["results"][-1]["block"] == "fp_read"
+    read = c.get(
+        "/api/artifact", params={"uri": {a["kind"]: a["uri"] for a in view["artifacts"]}["floor_plan"]}
+    )
+    assert {r["name"] for r in read.json()["rooms"]} == {r.name for r in plan.rooms}
+    assert c.get(f"/api/runs/{run_id}/model").json()["positions"]
+    assert c.get(f"/api/runs/{run_id}/plan.dxf").content == drawing  # the uploaded drawing
+    assert c.get("/api/runs").json()[0]["kind"] == "floor_plan"
+    c.post(f"/api/runs/{run_id}/review", json={"decision": "approve", "reviewer": "architect"})
+    view = wait(c, run_id)
+    assert [r["block"] for r in view["status"]["results"]] == [
+        "fp_read",
+        "fp_checks",
+        "fp_structure",
+        "fp_report",
+    ]
+    assert c.get(f"/api/runs/{run_id}/report.pdf").content[:4] == b"%PDF"
+    # A read plan is not changed through the chat, and not every file is a floor plan.
+    assert c.post("/api/designs/chat", json={"message": "bigger", "run_id": run_id}).status_code == 409
+    png = c.post(
+        "/api/runs", params={"pipeline": "floor_plan_read"}, files={"file": ("x.png", b"\x89PNG\r\n\x1a\n")}
+    )
+    assert png.status_code == 415
+    assert (
+        c.post("/api/runs", params={"pipeline": "nope"}, files={"file": ("f.dxf", drawing)}).status_code
+        == 422
+    )

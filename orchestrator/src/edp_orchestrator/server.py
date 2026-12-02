@@ -76,6 +76,9 @@ CONSTRUCTION_SAMPLE_PREFIX = "con-"  # samples from edp_eval.synth.construction 
 FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
 FLOOR_PLAN_PACK = "residential"
 PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_report")
+FLOOR_PLAN_READ = "floor_plan_read"  # a floor-plan drawing read into a plan (phase C, OD-82)
+READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_report")
+FLOOR_PLAN_SAMPLE_PREFIX = "fp-"  # samples from edp_eval.synth.floorplans: the reading pipeline
 # The layout's own check of a brief in the chat, before any run: its locators are never stored.
 CHECK_SOURCE = SourceLocator(file_id="design-chat-check", version="none", confidence=1.0)
 
@@ -235,6 +238,21 @@ class Console:
             else None
         )
         self.designs: dict[str, DesignInfo] = {}
+        # Reading floor-plan drawings (phase C): the same checks and report after fp_read.
+        self.read_blocks: list[Block] = (
+            [real[n] for n in READ_BLOCKS if n in real] if "fp_read" in real else []
+        )
+        self.reads: Orchestrator | None = (
+            Orchestrator(
+                self.read_blocks,
+                self.catalogue,
+                self.bus,
+                data_dir / "checkpoints_floorplan_read.sqlite",
+                signer=self.signoff,
+            )
+            if self.read_blocks
+            else None
+        )
         self.golden = [golden] if isinstance(golden, Path) else list(golden or [])
         self.lock = threading.Lock()  # one pipeline run at a time (the load test measures the queue)
         # Guards writes that request threads make side by side: Fabric ingest of the same file lands on the
@@ -290,7 +308,13 @@ class Console:
         """The pipeline a run belongs to: floor-plan runs have their own (OD-79)."""
         if run_id in self.designs and self.plans is not None:
             return self.plans
+        if self.is_read(run_id) and self.reads is not None:
+            return self.reads
         return self.orchestrator
+
+    def is_read(self, run_id: str) -> bool:
+        """A floor-plan drawing read into a plan (phase C)."""
+        return self.params.get(run_id, {}).get("pipeline") == FLOOR_PLAN_READ
 
     def gateway(self) -> Gateway:
         """The Model Gateway, created on first use from ``.env`` (it needs ``OPENAI_API_KEY``)."""
@@ -331,7 +355,9 @@ class Console:
     def runs(self) -> list[RunSummary]:
         """Runs started on this data folder, newest first (kept across restarts)."""
         out = []
-        named = [(r, u.filename, str(u.kind)) for r, u in self.uploads.items()]
+        named = [
+            (r, u.filename, FLOOR_PLAN if self.is_read(r) else str(u.kind)) for r, u in self.uploads.items()
+        ]
         named += [(r, d.title, FLOOR_PLAN) for r, d in self.designs.items()]
         for run_id, filename, kind in named:
             out.append(
@@ -365,7 +391,7 @@ class Console:
 
     def report_file(self, run_id: str, kind: Literal["docx", "pdf"]) -> bytes | None:
         """The draft report of a run: block 8's for a drawing, ``fp_report``'s for a floor plan."""
-        if run_id in self.designs:
+        if run_id in self.designs or self.is_read(run_id):
             return self.block_output(run_id, "fp_report", kind)
         if run_id in self.uploads:
             return self.block_output(run_id, "b8_report", kind)
@@ -374,8 +400,9 @@ class Console:
     def model_mesh(self, run_id: str) -> Mesh:
         """Triangles of the model block 5 generated, or of a floor plan, for the viewer (cached per run)."""
         key = f"{run_id}#model"
-        if key not in self.meshes and run_id in self.designs:
-            data = self.block_output(run_id, "fp_design", "plan_model")
+        if key not in self.meshes and (run_id in self.designs or self.is_read(run_id)):
+            block = "fp_read" if self.is_read(run_id) else "fp_design"
+            data = self.block_output(run_id, block, "plan_model")
             if data is None:
                 raise LookupError(f"run {run_id} has no plan model yet")
             self.meshes[key] = Mesh.model_validate_json(data)
@@ -387,14 +414,26 @@ class Console:
         return self.meshes[key]
 
     def start(
-        self, filename: str, data: bytes, data_class: DataClass = "client", domain_pack: str | None = None
+        self,
+        filename: str,
+        data: bytes,
+        data_class: DataClass = "client",
+        domain_pack: str | None = None,
+        pipeline: str | None = None,
     ) -> StartedRun:
+        if pipeline == FLOOR_PLAN_READ and self.reads is None:
+            raise LookupError("the floor-plan reader (edp-floorplan) is not installed")
         with self.write_lock:
             upload = self.fabric.ingest(filename, data, uploader="console")
+        if pipeline == FLOOR_PLAN_READ and upload.kind != "dxf":
+            raise UnsupportedTypeError("floor plans are read from DXF drawings (PDF and scans: OD-82)")
         # Blocks 4 to 8 run only for a run that names its domain pack (edp_kit.passthrough).
         params: dict = {"data_class": data_class}
         if domain_pack:
             params["domain_pack"] = domain_pack
+        if pipeline == FLOOR_PLAN_READ:
+            params["pipeline"] = FLOOR_PLAN_READ
+            params["domain_pack"] = domain_pack or FLOOR_PLAN_PACK
         return self._launch(upload, params)
 
     def rerun(self, run_id: str, changes: dict[str, float]) -> StartedRun:
@@ -402,6 +441,8 @@ class Console:
         first one and its report stay as they were."""
         if run_id in self.designs:
             raise OverrideError("a floor plan is changed through the design chat")
+        if self.is_read(run_id):
+            raise OverrideError("a plan read from a drawing is changed on the drawing")
         if run_id not in self.uploads:
             raise KeyError(run_id)
         params = dict(self.params[run_id])
@@ -424,7 +465,7 @@ class Console:
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
-            args=(run_id, lambda: self.orchestrator.start(run_id, [upload.as_artifact()], params)),
+            args=(run_id, lambda: self.orch(run_id).start(run_id, [upload.as_artifact()], params)),
             daemon=True,
         ).start()
         return StartedRun(run_id=run_id, upload=upload)
@@ -744,7 +785,11 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             BlockInfo(name=b.name, version=b.version, real=True, pipeline=FLOOR_PLAN)
             for b in console.plan_blocks
         ]
-        return drawing + plans
+        reads = [
+            BlockInfo(name=b.name, version=b.version, real=True, pipeline=FLOOR_PLAN_READ)
+            for b in console.read_blocks
+        ]
+        return drawing + plans + reads
 
     def sample_files() -> dict[str, Path]:
         files: dict[str, Path] = {}
@@ -766,12 +811,24 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"no sample drawing named {name!r}")
         if domain_pack is None and name.startswith(CONSTRUCTION_SAMPLE_PREFIX):
             domain_pack = "construction"  # construction golden set (edp_eval.synth.construction)
-        return console.start(path.name, path.read_bytes(), data_class="synthetic", domain_pack=domain_pack)
+        pipeline = FLOOR_PLAN_READ if name.startswith(FLOOR_PLAN_SAMPLE_PREFIX) else None
+        return console.start(
+            path.name, path.read_bytes(), data_class="synthetic", domain_pack=domain_pack, pipeline=pipeline
+        )
 
     @app.post("/api/runs", response_model=StartedRun)
-    async def run_upload(file: UploadFile, domain_pack: str | None = None) -> StartedRun:
+    async def run_upload(
+        file: UploadFile, domain_pack: str | None = None, pipeline: str | None = None
+    ) -> StartedRun:
+        """Upload a drawing; ``pipeline=floor_plan_read`` reads a floor-plan DXF into a plan (phase C)."""
+        if pipeline not in (None, FLOOR_PLAN_READ):
+            raise HTTPException(status_code=422, detail=f"unknown pipeline {pipeline!r}")
         try:
-            return console.start(file.filename or "upload", await file.read(), domain_pack=domain_pack)
+            return console.start(
+                file.filename or "upload", await file.read(), domain_pack=domain_pack, pipeline=pipeline
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except UnsupportedTypeError as exc:
             raise HTTPException(status_code=415, detail={"code": exc.code, "message": str(exc)}) from exc
 
@@ -1002,6 +1059,10 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
                 status_code=503, detail="the floor-plan block (edp-floorplan) is not installed"
             )
         if body.run_id is not None and body.run_id not in console.designs:
+            if console.is_read(body.run_id):
+                raise HTTPException(
+                    status_code=409, detail=f"run {body.run_id} was read from a drawing; change the drawing"
+                )
             if body.run_id in console.uploads:
                 raise HTTPException(
                     status_code=409, detail=f"run {body.run_id} is a drawing, not a floor plan"
@@ -1025,7 +1086,10 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/plan.dxf")
     def plan_dxf(run_id: str) -> Response:
+        """The plan drawing: written by fp_design, or the uploaded drawing a plan was read from."""
         data = console.block_output(run_id, "fp_design", "dxf") if run_id in console.designs else None
+        if console.is_read(run_id):
+            data = console.fabric.read(console.uploads[run_id].uri)
         if data is None:
             raise HTTPException(status_code=404, detail=f"run {run_id} has no plan drawing")
         return Response(
