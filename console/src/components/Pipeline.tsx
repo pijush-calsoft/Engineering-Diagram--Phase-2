@@ -14,6 +14,9 @@ const BLOCK_META: Record<string, { title: string; output: string }> = {
   b7_surrogate: { title: "Surrogate", output: "failure envelope" },
   b8_report: { title: "Insight report", output: "report" },
   fp_design: { title: "Floor-plan layout", output: "plan, drawing and 3D model" },
+  fp_checks: { title: "Room and layout rules", output: "rule checks" },
+  fp_structure: { title: "Slab check", output: "slab deflections" },
+  fp_report: { title: "Floor-plan report", output: "report" },
 };
 
 const STATE_TEXT: Record<BlockState, string> = {

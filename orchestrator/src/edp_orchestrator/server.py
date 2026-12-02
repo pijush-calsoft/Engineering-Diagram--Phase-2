@@ -75,6 +75,7 @@ SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007
 CONSTRUCTION_SAMPLE_PREFIX = "con-"  # samples from edp_eval.synth.construction run with that domain pack
 FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
 FLOOR_PLAN_PACK = "residential"
+PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_report")
 # The layout's own check of a brief in the chat, before any run: its locators are never stored.
 CHECK_SOURCE = SourceLocator(file_id="design-chat-check", version="none", confidence=1.0)
 
@@ -218,7 +219,10 @@ class Console:
             self.blocks, self.catalogue, self.bus, data_dir / "checkpoints.sqlite", signer=self.signoff
         )
         # The floor-plan pipeline (OD-79), when its block is installed.
-        self.plan_blocks: list[Block] = [real["fp_design"]] if "fp_design" in real else []
+        # fp_design lays the plan out; the checks and the report follow when installed (phase B, OD-79).
+        self.plan_blocks: list[Block] = (
+            [real[n] for n in PLAN_BLOCKS if n in real] if "fp_design" in real else []
+        )
         self.plans: Orchestrator | None = (
             Orchestrator(
                 self.plan_blocks,
@@ -357,6 +361,14 @@ class Console:
         for r in self.catalogue.by_run(run_id):
             if r.block == block and r.artifact.kind == kind and r.artifact.uri.startswith("fabric://"):
                 return self.fabric.read(r.artifact.uri)
+        return None
+
+    def report_file(self, run_id: str, kind: Literal["docx", "pdf"]) -> bytes | None:
+        """The draft report of a run: block 8's for a drawing, ``fp_report``'s for a floor plan."""
+        if run_id in self.designs:
+            return self.block_output(run_id, "fp_report", kind)
+        if run_id in self.uploads:
+            return self.block_output(run_id, "b8_report", kind)
         return None
 
     def model_mesh(self, run_id: str) -> Mesh:
@@ -843,7 +855,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/report.docx")
     def report_docx(run_id: str) -> Response:
-        data = console.block_output(run_id, "b8_report", "docx") if run_id in console.uploads else None
+        data = console.report_file(run_id, "docx")
         if data is None:
             raise HTTPException(status_code=404, detail=f"run {run_id} has no report document")
         return Response(
@@ -854,7 +866,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/report.pdf")
     def report_pdf(run_id: str) -> Response:
-        data = console.block_output(run_id, "b8_report", "pdf") if run_id in console.uploads else None
+        data = console.report_file(run_id, "pdf")
         if data is None:
             raise HTTPException(status_code=404, detail=f"run {run_id} has no report PDF")
         return Response(

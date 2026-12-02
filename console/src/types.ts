@@ -390,3 +390,35 @@ export type DesignChatReply = {
   problems: string[];
   cost_usd: number;
 };
+
+// Floor-plan checks (phase B, OD-79): contracts/schemas plan_checks and slab_checks.
+export type RuleResult = {
+  rule: string;
+  element: string;
+  title: string;
+  value: number | null;
+  limit: number | null;
+  unit: string | null;
+  passed: boolean;
+  message: string;
+};
+
+export type PlanChecks = { pack: string; illustrative: boolean; results: RuleResult[]; passed: number; failed: number };
+
+export type SlabPanel = {
+  id: string;
+  room: string;
+  room_name: string;
+  level: number;
+  span_x_mm: number;
+  span_y_mm: number;
+  thickness_mm: number;
+  load_kN_m2: number;
+  deflection_mm: number;
+  navier_mm: number;
+  limit_mm: number;
+  margin: number;
+  method: "calculix" | "navier";
+};
+
+export type SlabChecks = { pack: string; illustrative: boolean; panels: SlabPanel[]; skipped: string[] };

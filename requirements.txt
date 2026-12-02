@@ -27,10 +27,13 @@
     #   edp
     #   edp-b7-surrogate
     #   edp-eval
+    #   edp-floorplan
 -e ./blocks/b7_surrogate
     # via edp
 -e ./blocks/b8_report
-    # via edp
+    # via
+    #   edp
+    #   edp-floorplan
 -e ./blocks/floorplan
     # via
     #   edp

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from edp_floorplan.structure import navier
 from edp_gateway import Gateway, GatewayConfig
 from edp_gateway.backend import Reply
 from edp_gateway.redact import Redaction
@@ -55,11 +56,18 @@ def env(tmp_path):
     )
     gw = Gateway(cfg, backend=model, pii=lambda text: Redaction(text=text, kinds=Counter()))
     console = Console(tmp_path / "data", gateway=gw)
+    thin_plate(console)
     return TestClient(create_app(console)), console, model
 
 
+def thin_plate(console: Console) -> None:
+    """The slab check uses the thin-plate solution instead of CalculiX, to keep the test quick."""
+    slab = next(b for b in console.plan_blocks if b.name == "fp_structure")
+    slab._solve = lambda a, b, h, q, s: (navier(a, b, h, q, s.E, s.nu), 1, "test")  # type: ignore[attr-defined]
+
+
 def wait(c: TestClient, run_id: str) -> dict:
-    for _ in range(200):
+    for _ in range(1200):
         view = c.get(f"/api/runs/{run_id}").json()
         if not view["running"]:
             return view
@@ -70,7 +78,8 @@ def wait(c: TestClient, run_id: str) -> dict:
 def test_floor_plan_pipeline_is_listed(env):
     c, _, _ = env
     blocks = c.get("/api/blocks").json()
-    assert [b["name"] for b in blocks if b["pipeline"] == "floor_plan"] == ["fp_design"]
+    plan_blocks = [b["name"] for b in blocks if b["pipeline"] == "floor_plan"]
+    assert plan_blocks == ["fp_design", "fp_checks", "fp_structure", "fp_report"]
     assert sum(1 for b in blocks if b["pipeline"] == "drawing") == 8
 
 
@@ -95,9 +104,27 @@ def test_chat_creates_a_plan_then_an_edit_is_a_new_run(env, tmp_path):
     assert runs[first["run_id"]]["kind"] == "floor_plan" and runs[first["run_id"]]["filename"] == "2-bed flat"
     assert runs[first["run_id"]]["data_class"] == "client"
 
-    # The design review stop is approved like any other.
+    # The design review stop is approved like any other; the checks run and the report stops for sign-off.
     ok = c.post(f"/api/runs/{first['run_id']}/review", json={"decision": "approve", "reviewer": "architect"})
-    assert ok.status_code == 200 and wait(c, first["run_id"])["status"]["state"] == "completed"
+    assert ok.status_code == 200
+    view = wait(c, first["run_id"])
+    blocks_run = [r["block"] for r in view["status"]["results"]]
+    assert blocks_run == ["fp_design", "fp_checks", "fp_structure", "fp_report"]
+    assert view["status"]["state"] == "awaiting_review"
+    assert view["status"]["results"][-1]["flags"][0]["code"] == "SIGN_OFF_REQUIRED"
+    kinds = {a["kind"] for a in view["artifacts"]}
+    assert {"plan_checks", "slab_checks", "report", "docx", "pdf"} <= kinds
+    assert c.get(f"/api/runs/{first['run_id']}/report.pdf").content[:4] == b"%PDF"
+    assert c.get(f"/api/runs/{first['run_id']}/signed").status_code == 404
+    signed = c.post(
+        f"/api/runs/{first['run_id']}/review", json={"decision": "approve", "reviewer": "structural engineer"}
+    )
+    assert signed.status_code == 200 and wait(c, first["run_id"])["status"]["state"] == "completed"
+    record = c.get(f"/api/runs/{first['run_id']}/signed").json()
+    manifest = record["manifest"]
+    assert manifest["block"] == "fp_report" and manifest["reviewer"] == "structural engineer"
+    assert c.get(f"/api/runs/{first['run_id']}/signed/verify").json()["intact"] is True
+    assert c.get(f"/api/runs/{first['run_id']}/signed.pdf").content[:4] == b"%PDF"
 
     edited = json.loads(json.dumps(FLAT))
     edited["rooms"][1]["width_m"] = 4.0

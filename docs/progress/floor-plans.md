@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Direction | Owner, 2026-12-02: create floor plans, not only base plates; create and read; every kind of check; create and edit by chat |
-| Status | **Phase A built 2026-12-02**: design through chat, layout, drawing, 3D model, console. Phase B (checks) and phase C (reading floor-plan drawings) not started |
+| Status | **Phases A and B built 2026-12-02**: design through chat, layout, drawing, 3D model, console; room and layout rules, slab check in CalculiX, fact-checked report with sign-off. Phase C (reading floor-plan drawings) not started |
 | Decisions | [ADR-0014](../adr/0014-floor-plans-and-design-chat.md) (Proposed), OD-79, OD-80 |
 
 Neither the plan nor the deck describes floor plans, so the scope, schema and phases here are the platform's own (OD-79).
@@ -13,7 +13,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | Phase | What | Status |
 |---|---|---|
 | A | Design through chat: brief through the Model Gateway, deterministic layout, plan, DXF, 3D model, quantities, console design chat and plan views; each change a new run | **Built 2026-12-02** (scripted model only; live call refused for lack of account credit) |
-| B | Checks: room and layout rules (pack, illustrative until OD-80), slab and beam checks through block 6, a fact-checked report through block 8 with sign-off | Not started |
+| B | Checks: room and layout rules (pack, illustrative until OD-80), slab check in CalculiX (OD-81), a fact-checked report with block 8's writers and sign-off | **Built 2026-12-02** (beams and walls not checked) |
 | C | Read floor-plan drawings (DXF, then PDF and scans) into a `floor_plan`, so phases A's views and B's checks apply to uploaded plans | Not started |
 
 ## 1. Phase A (2026-12-02)
@@ -40,7 +40,32 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | Live design chat with the configured key | The call reached OpenAI and was refused: HTTP 429 "no credits remaining" on every model (`python -m edp_gateway check`). The console showed the failure; the message now says to check the account's credit |
 | `npm run build` | Passed (type check and bundle) |
 
+## 2. Phase B (2026-12-02)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Contract (additive): `plan_checks` (rule results with value, limit and sources; quantities) and `slab_checks` (panels with spans, load, deflection, thin-plate value, limit, margin) | `contracts/src/edp_contracts/artifacts/floor_plan.py`, `contracts/schemas/plan_checks.schema.json`, `slab_checks.schema.json` |
+| Room and layout rules: areas, widths, doors, daylight, clear height, access (reachable, bedroom privacy, wet room per sleeping level, stair per level) | `blocks/floorplan/src/edp_floorplan/rules.py`, `domain_packs/residential/rules.json` (illustrative, OD-80) |
+| Slab check: one panel per room under each slab, effective spans, C3D20R brick mesh solved in CalculiX through block 6's connector, Navier cross-check and fallback | `structure.py`, `domain_packs/residential/structure.json` (illustrative, OD-81) |
+| Report: every figure a Run Store claim, fact-checked; DOCX and PDF from block 8's writers; sign-off stop and signed copy | `report.py`, `checks_blocks.py`; block 8 `layout.py` takes an optional title, rows and section names |
+| Blocks `fp_checks`, `fp_structure`, `fp_report` on the floor-plan pipeline; `/api/runs/{id}/report.pdf` and `.docx` serve the floor-plan report | `checks_blocks.py`, `pyproject.toml` entry points, `orchestrator/src/edp_orchestrator/server.py` |
+| Console: pipeline strip with the four floor-plan steps; Plan tab with the current stop (accept or sign off), rule results, slab table, report and signed-copy downloads | `console/src/components/PlanPanel.tsx`, `Pipeline.tsx`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests` | 33 passed (11 new): the generated house meets every rule; narrow door, bedroom through a bedroom and no wet room fail; a room with no door is unreachable; Navier against the square-plate coefficient 0.00406 (within 0.2 %); panels per room, loads, limits and effective spans; thin-plate fallback; CalculiX within 0 to 8 % of the thin-plate solution; every report figure traced; a changed figure refused; the four blocks in order end in a sign-off stop; a slab past its limit stops for review |
+| `uv run pytest orchestrator/tests/test_console_floorplan.py` | 4 passed: the chat's plan runs through all four blocks after the design is approved, stops for sign-off, and signing writes an intact signed copy served as PDF |
+| CalculiX against the thin-plate solution | 4 × 4 m, 200 mm: +6.7 %; 4 × 6 m, 200 mm: +4.6 %; 3 × 9 m, 150 mm: +1.6 %; 5 × 5 m, 120 mm: +2.2 %; about 2 s per panel |
+| Console in the browser pane (`var/fpcheck`, scripted model) | The edited flat stops at the rule checks: adding the study made the bathroom 1.37 m wide, below 1.5 m. The house runs through, signed off by "structural engineer": signed PDF and DOCX links, manifest hash, 50 of 50 rules pass, nine slab panels in CalculiX (smallest margin 12.3); no console errors |
+| Report PDF | Three pages: title, draft line, rows, six sections and the claims table; 56 figures, all traced |
+
 ### Pending
+
+- Beams, walls, bending, shear and long-term deflection (OD-81); the rules and loads of a chosen code (OD-80).
 
 - A live design-chat run once the OpenAI account has credit; then a short rehearsal of create, change and accept.
 - Phase B checks and phase C reading (above).

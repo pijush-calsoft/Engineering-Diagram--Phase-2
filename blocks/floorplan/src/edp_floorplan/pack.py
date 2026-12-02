@@ -72,6 +72,41 @@ class LayoutPack:
         )
 
 
+@dataclass(frozen=True)
+class PackJson:
+    """Any JSON file of a pack, with its hash, for files whose values are read by name."""
+
+    path: Path
+    sha256: str
+    data: dict[str, Any]
+
+    @property
+    def illustrative(self) -> bool:
+        return bool(self.data.get("illustrative", True))
+
+    def locator(self, handle: str | None = None) -> SourceLocator:
+        return SourceLocator(
+            file_id=self.sha256,
+            version=f"{self.path.parent.name}/{self.path.name}@{self.sha256[:12]}",
+            handle=handle,
+            confidence=1.0,
+        )
+
+
+def load_json(pack: str, filename: str) -> PackJson:
+    path = packs_root() / pack / filename
+    if not path.is_file():
+        raise PackError(f"domain pack file not found: {path}")
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise PackError(f"{path} is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PackError(f"{path} does not hold a JSON object")
+    return PackJson(path=path, sha256=hashlib.sha256(raw).hexdigest(), data=data)
+
+
 def load_layout(pack: str = PACK) -> LayoutPack:
     path = packs_root() / pack / LAYOUT_FILE
     if not path.is_file():

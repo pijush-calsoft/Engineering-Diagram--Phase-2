@@ -1384,6 +1384,8 @@ version = "0.1.0"
 source = { editable = "blocks/floorplan" }
 dependencies = [
     { name = "edp-b1-parser" },
+    { name = "edp-b6-solvers" },
+    { name = "edp-b8-report" },
     { name = "edp-contracts" },
     { name = "edp-fabric" },
     { name = "edp-gateway" },
@@ -1395,6 +1397,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "edp-b1-parser", editable = "blocks/b1_parser" },
+    { name = "edp-b6-solvers", editable = "blocks/b6_solvers" },
+    { name = "edp-b8-report", editable = "blocks/b8_report" },
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-fabric", editable = "platform/fabric" },
     { name = "edp-gateway", editable = "platform/gateway" },

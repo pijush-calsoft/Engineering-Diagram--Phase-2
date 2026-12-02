@@ -2061,3 +2061,14 @@ circle.env-hit:focus-visible {
 .design-chat .chat-log {
   overflow-y: auto;
 }
+
+.plan-panel h3 {
+  font-family: var(--display);
+  font-size: var(--step-0);
+  margin: 0.75rem 0 0.25rem;
+}
+
+.room-schedule tbody tr.fails td {
+  color: var(--redline);
+  font-weight: 600;
+}

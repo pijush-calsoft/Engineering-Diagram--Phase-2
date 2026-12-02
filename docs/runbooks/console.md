@@ -80,6 +80,7 @@ Not decided (OD-77): whether signed copies must be PDF/A, who may sign (today an
 
 - **Describing a plan:** describe the rooms, rough sizes, sides and storeys. The model writes a brief through the Model Gateway, and the layout checks it before anything runs. A brief that fits starts a floor-plan run (block `fp_design`): the plan sheet (one level at a time), a 3D model, and the **Plan** tab with the room schedule and totals.
 - **Review stop:** the run stops for review when the brief carries assumptions the chat made, or the layout changed something. **Accept design** records the reviewer like any review.
+- **Checks and report:** after the design is accepted, the run checks the illustrative room and layout rules (`fp_checks`, OD-80), each slab panel in CalculiX (`fp_structure`, OD-81; about 2 s per panel), and writes a fact-checked report that stops for sign-off (`fp_report`). A failed rule or a slab past its limit stops the run first. **Sign off** in the Plan tab writes the locked signed copy, as for base plates (see Signed report copies).
 - **Changing a plan:** with a plan open, the chat changes it ("make the kitchen 4 m wide"). Each change is a new run; the earlier plan stays as it was.
 - **Downloads:** `GET /api/runs/{id}/plan.dxf` serves the drawing; `GET /api/runs/{id}/design` lists the chat turns that led to the plan.
 - **No credit:** "The model provider refused the call (RateLimitError)" means a rate limit or no credit on the provider account. `uv run python -m edp_gateway usage` and the usage log have the provider's message; nothing ran.

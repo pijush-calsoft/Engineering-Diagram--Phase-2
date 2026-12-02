@@ -21,6 +21,7 @@ values are illustrative (OD-80). A brief the layout cannot honour raises ``Layou
 reasons a person can act on; the design chat sends those reasons back to the model once.
 """
 
+import math
 from dataclasses import dataclass, field
 
 from edp_contracts import Flag, SourceLocator
@@ -533,7 +534,8 @@ class _Layout:
         out: list[Opening] = []
         if room.type in p.windowed_types:
             area = (room.x1 - room.x0) * (room.y1 - room.y0)
-            need = p["window_to_floor_ratio"] * area / p["window_height"]
+            # Whole millimetres, rounded up, so the window meets the ratio after rounding.
+            need: float = math.ceil(p["window_to_floor_ratio"] * area / p["window_height"])
             names: tuple[str, ...] = (
                 "window_to_floor_ratio",
                 "window_height",

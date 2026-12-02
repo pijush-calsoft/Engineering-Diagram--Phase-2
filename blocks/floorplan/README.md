@@ -1,6 +1,6 @@
-# Floor plans: `edp-floorplan` (block `fp_design`)
+# Floor plans: `edp-floorplan` (blocks `fp_design`, `fp_checks`, `fp_structure`, `fp_report`)
 
-Design a floor plan through chat, and get the plan, its drawing and a 3D model (OD-79; [ADR-0014](../../docs/adr/0014-floor-plans-and-design-chat.md)). Phase A of floor plans: checks and reading floor-plan drawings come next.
+Design a floor plan through chat, and get the plan, its drawing and a 3D model (OD-79; [ADR-0014](../../docs/adr/0014-floor-plans-and-design-chat.md)). Phases A and B of floor plans; reading floor-plan drawings (phase C) comes next.
 
 ## How it works
 
@@ -19,6 +19,17 @@ Design a floor plan through chat, and get the plan, its drawing and a 3D model (
    Quantities (`quantities.py`): the room schedule, gross and net areas, wall lengths, doors, windows and glazing, in the block's metrics.
 
    The run stops for review when the brief carries assumptions or the layout changed something.
+
+4. **Checks and report (phase B)**, after a person accepts the design:
+   - `fp_checks` (`rules.py`): room and layout rules from `rules.json` (illustrative, OD-80): areas, widths,
+     doors, daylight, clear height, access. A failed rule stops the run for review.
+   - `fp_structure` (`structure.py`): each slab panel over each room, simply supported, effective spans,
+     C3D20R bricks in CalculiX through block 6's connector, Navier's thin-plate series as a cross-check (and
+     alone when CalculiX is missing). Settings in `structure.json` (illustrative, OD-81). A panel past its
+     limit stops the run.
+   - `fp_report` (`report.py`, `checks_blocks.py`): a fact-checked report (every figure a Run Store claim),
+     DOCX and PDF from block 8's writers, ending in a sign-off stop; approving it writes the locked signed copy
+     (OD-77).
 
 ## Layout
 

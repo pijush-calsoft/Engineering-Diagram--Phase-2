@@ -10,6 +10,9 @@ the deck defines a floor-plan schema; this one is the platform's own (OD-79).
 - ``floor_plan``: the laid-out plan in millimetres: levels, walls (centrelines), openings (doors
   and windows on a wall), rooms (polygons with net area) and slabs. It is general enough for a
   plan read from a drawing (Release 1 floor-plan phase C), not only a generated one.
+- ``plan_checks`` (phase B): room and layout rules from the domain pack applied to the plan, with its
+  areas and quantities.
+- ``slab_checks`` (phase B): the deflection of every floor and roof slab panel against its limit.
 
 Every element carries source locators (plan principle 1): the brief row it came from and the
 domain-pack setting that sized it.
@@ -132,3 +135,69 @@ class FloorPlan(BaseModel):
     slabs: list[Slab]
     brief_uri: str | None = None
     drawing_handles: dict[str, list[str]] = {}  # element id -> DXF entity handles in the plan drawing
+
+
+# --- Checks (floor-plan phase B, OD-79) -------------------------------------------------------------
+
+
+class RuleResult(BaseModel):
+    """One rule applied to one plan element: a room, an opening, a level or the whole plan."""
+
+    rule: str  # rule id in the pack, e.g. "min_area_m2.bedroom" or "access.reachable"
+    element: str  # plan element id, or "plan"
+    title: str  # the rule in plain words
+    value: float | None = None
+    limit: float | None = None
+    unit: str | None = None
+    passed: bool
+    message: str
+    sources: list[SourceLocator]  # the element's sources and the rule's row in the pack
+
+
+class PlanChecks(BaseModel):
+    """``plan_checks``: room and layout rules, and the plan's areas and quantities."""
+
+    schema_version: str = SCHEMA_VERSION
+    plan_uri: str
+    pack: str
+    rules_sha256: str
+    illustrative: bool
+    results: list[RuleResult]
+    passed: int
+    failed: int
+    quantities: dict = {}
+
+
+class SlabPanel(BaseModel):
+    """One slab panel over one room, simply supported on the walls around it."""
+
+    id: str
+    slab: str  # slab id in the plan
+    room: str  # the room below, whose walls carry the panel
+    room_name: str
+    level: int  # the level the slab carries (its floor, or the roof when level == number of levels)
+    span_x_mm: float  # effective spans (clear span plus the support allowance)
+    span_y_mm: float
+    thickness_mm: float
+    load_kN_m2: float  # characteristic load: self weight, finishes and imposed
+    deflection_mm: float  # largest deflection under that load
+    navier_mm: float  # thin-plate series solution for the same panel, as a cross-check
+    limit_mm: float
+    margin: float  # limit / deflection
+    method: Literal["calculix", "navier"]
+    elements: int | None = None
+    sources: list[SourceLocator]
+
+
+class SlabChecks(BaseModel):
+    """``slab_checks``: deflection of every floor and roof slab panel against its limit."""
+
+    schema_version: str = SCHEMA_VERSION
+    plan_uri: str
+    pack: str
+    structure_sha256: str
+    illustrative: bool
+    material: dict
+    panels: list[SlabPanel]
+    skipped: list[str] = []  # rooms with no panel check, with the reason
+    solver_version: str | None = None
