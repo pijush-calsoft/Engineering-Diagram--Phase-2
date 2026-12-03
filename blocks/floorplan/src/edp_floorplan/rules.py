@@ -196,6 +196,14 @@ class _Checker:
             if upper.level == lower.level + 1:
                 links[lower.id].add(upper.id)
                 links[upper.id].add(lower.id)
+        # Rooms joined with no door: shares of an open-plan space, and a stair read from UP / DN marks.
+        stair_levels: set[int] = set()
+        for a, b in plan.open_links:
+            if a in links and b in links:
+                links[a].add(b)
+                links[b].add(a)
+                if rooms[a].level != rooms[b].level:
+                    stair_levels |= {rooms[a].level, rooms[b].level}
         start = {c for o in plan.openings if o.kind == "entrance" for c in o.connects}
         bedrooms = set(self.rules.get("bedroom_types") or [])
         wet = set(self.rules.get("wet_types") or [])
@@ -250,7 +258,7 @@ class _Checker:
                     lv.sources,
                 )
             if len(plan.levels) > 1:
-                ok = any(r.type == "stair" for r in on)
+                ok = any(r.type == "stair" for r in on) or lv.index in stair_levels
                 self.add(
                     "access.stair",
                     f"L{lv.index}",

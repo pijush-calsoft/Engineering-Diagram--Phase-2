@@ -10,6 +10,8 @@
     "room": ["A-AREA-IDEN", "A-ANNO-ROOM", "ROOM", "ROOMS", "ROOM_NAMES", "ROOM-NAMES", "SPACES"],
     "title": ["A-ANNO-TTLB", "TITLE", "TITLES"]
   },
+  "label_fallback_layers": ["A-TEXT", "A-ANNO-TEXT", "TEXT", "TEXTS", "ANNO", "ANNOTATION", "NOTES", "0"],
+  "not_room_names": ["UP", "DN", "DOWN", "N", "NORTH"],
   "room_types": {
     "living": ["living", "lounge", "sitting", "family room", "studio"],
     "kitchen": ["kitchen", "kitchenette"],

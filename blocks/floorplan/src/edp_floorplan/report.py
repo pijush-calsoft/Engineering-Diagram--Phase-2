@@ -148,8 +148,15 @@ def compose(
     text += (
         "Slab panels are linear elastic, uncracked, simply supported on every edge, with no creep, "
         "shrinkage or reinforcement, and no opening over a stair: real long-term deflection is larger. "
-        "Loads are characteristic, all at factor one (EN 1990). The layout is rectangular and every room "
-        "opens off the corridor (OD-79)."
+        "Loads are characteristic, all at factor one (EN 1990). "
+        + (
+            "The layout is rectangular and every room opens off the corridor (OD-79)."
+            if plan.get("brief_uri")
+            else "The plan was read from a drawing (OD-82): heights are not on a plan and come from the "
+            "pack, rooms that share an open space are split between their names so their areas are "
+            "approximate, and "
+            "an open-plan room's slab panel is its whole outline box, which overstates its span."
+        )
     )
     sections.append(b.section("assumptions", text))
 

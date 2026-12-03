@@ -220,7 +220,7 @@
       "type": "string"
     },
     "schema_version": {
-      "default": "0.1.0",
+      "default": "0.2.0",
       "title": "Schema Version",
       "type": "string"
     },

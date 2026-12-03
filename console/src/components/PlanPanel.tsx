@@ -39,6 +39,8 @@ const FLAG_TEXT: Record<string, string> = {
   ROOMS_JOINED: "Two names in one space",
   UNNAMED_SPACE: "Space with no name",
   ROOM_NOT_RECTANGULAR: "Room not rectangular",
+  ROOMS_OPEN: "Open-plan space shared",
+  STAIR_FROM_MARKS: "Stair from UP / DN marks",
 };
 
 const STOP_TEXT: Record<string, string> = {

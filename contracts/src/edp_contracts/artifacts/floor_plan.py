@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from edp_contracts.block import SourceLocator
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"  # 0.2.0 (2026-12-03, additive): FloorPlan.open_links
 
 RoomType = Literal[
     "living",
@@ -135,6 +135,9 @@ class FloorPlan(BaseModel):
     slabs: list[Slab]
     brief_uri: str | None = None
     drawing_handles: dict[str, list[str]] = {}  # element id -> DXF entity handles in the plan drawing
+    # Schema 0.2.0 (additive): rooms joined with no door, as room id pairs: shares of one open-plan space, and
+    # a stair drawn only as UP / DN marks (the room with UP and the room with DN on the level above).
+    open_links: list[tuple[str, str]] = []
 
 
 # --- Checks (floor-plan phase B, OD-79) -------------------------------------------------------------

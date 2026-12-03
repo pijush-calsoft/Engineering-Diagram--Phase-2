@@ -17,15 +17,31 @@ def _length(start: tuple[float, float], end: tuple[float, float]) -> float:
 def quantities(plan: FloorPlan) -> dict[str, Any]:
     width, depth = plan.footprint
     levels: list[dict[str, Any]] = []
+    slabs = {s.level: s for s in plan.slabs}
     for lv in plan.levels:
         rooms = [r for r in plan.rooms if r.level == lv.index]
         walls = [w for w in plan.walls if w.level == lv.index]
         ops = [o for o in plan.openings if o.level == lv.index]
+        # Gross area: the level's own floor slab outline (an upper floor may be larger, cantilevered), else
+        # the plan's footprint.
+        gross = width * depth
+        slab = slabs.get(lv.index)
+        if slab is not None and len(slab.polygon) >= 3:
+            p = slab.polygon
+            gross = (
+                abs(
+                    sum(
+                        p[k][0] * p[(k + 1) % len(p)][1] - p[(k + 1) % len(p)][0] * p[k][1]
+                        for k in range(len(p))
+                    )
+                )
+                / 2
+            )
         levels.append(
             {
                 "level": lv.index,
                 "name": lv.name,
-                "gross_area_m2": round(width * depth / 1e6, 2),
+                "gross_area_m2": round(gross / 1e6, 2),
                 "net_area_m2": round(sum(r.area_m2 for r in rooms), 2),
                 "rooms": [
                     {

@@ -83,6 +83,26 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | `uv run python -m edp_eval.suites.floorplan_read` | 30 drawings (seed 2026) and 60 held-out drawings (seed 7): all read; footprints and levels right; rooms, doors and windows recall and precision 1.0; area error max 0.06 m² (synthetic data only) |
 | Console in the browser pane | Sample `fp-b-001.dxf` (line-pair walls, metres) read into eight rooms, the reading stop accepted in the page, the rule check then stopped on the bathroom (1.20 m wide, below 1.5 m); 3D view of the read plan |
 
+### First real drawing (2026-12-03)
+
+A two-storey house from the Innerscene drawing library (CC0; downloaded with the owner's approval; kept out of
+the repository), drawn by another tool in an office style: everything in one block, outside walls as outer and
+inner face outlines, room names on `A-TEXT`, hatching on `A-WALL-PATT`, open-plan kitchen and landing, a ribbon
+window across a partition, the stair only as UP / DN.
+
+| Step | Result |
+|---|---|
+| First read, before changes | Footprint 5.75 x 3.31 m (should be 10 x 10), no rooms: the reader expected wall rectangles and a room-name layer |
+| Reader changes (general rules, OD-82) | Face outlines paired into walls; pattern layers ignored; room names from general text layers; scale texts as level titles; open-plan spaces split by nearness into connected shares, outlined by their cells, linked (`open_links`, schema 0.2.0); ribbon windows split per room; stair from UP / DN marks |
+| Read | Footprint 10 x 10 m (upper floor 14 x 10, flagged), "Ground floor" and "First floor" from the sheet, all 10 named rooms, 15 walls (8 outside), doors, entrance, windows |
+| Rules | 48 of 49 pass; study glazing 0.098 against 0.10, on an approximate open-plan share (accepted at review) |
+| Slab check | 10 panels in CalculiX, 24.7 s, smallest margin 5.4 (open-plan panels use their outline box: conservative) |
+| Report | Gross 240 m², net 211 m², 61 figures traced; signed off; signed copy intact (9 hashes) |
+| Check against an independent measurement | Walled rooms within 0.04 m²; net area per level 89.24 against 89.22 m² and 124.16 against 124.61 m² (net 213.4 m² after the half-cell correction) |
+| Drawing variants | Same rooms read from the block or exploded, turned 90° and moved, turned 17° (`PLAN_ROTATED`), metres with and without units, centimetres, old-style `POLYLINE` |
+| Independent review | Duplicate and two-line names, notes on text layers, scale notes in a plan, split shares, corner-touching outlines, several stair marks: fixed, each with a test |
+| Regression | `test_reads_an_office_style_drawing` rebuilds this drawing style in code; both synthetic sets still 1.0 on rooms, doors and windows |
+
 ### Pending
 
 - PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).

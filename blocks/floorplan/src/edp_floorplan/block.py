@@ -168,6 +168,9 @@ class FloorPlanRead(FloorPlanDesign):
         except ReadError as exc:
             return self._failed(req, "PLAN_NOT_READ", str(exc))
         plan = result.plan
+        if plan.name == "Floor plan":  # no title on the drawing: name the plan after the uploaded file
+            stem = art.uri.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            plan.name = stem.replace("_", " ").replace("-", " ").strip() or plan.name
         elements: list[tuple[str, list[SourceLocator]]] = [(w.id, w.sources) for w in plan.walls]
         elements += [(o.id, o.sources) for o in plan.openings]
         elements += [(r.id, r.sources) for r in plan.rooms]

@@ -53,10 +53,26 @@ function solidRuns(w: PlanWall, ops: PlanOpening[]): [number, number][] {
   return runs;
 }
 
+// The centre of a polygon's area (not the average of its corners, which drifts on a stepped outline such as a
+// share of an open-plan space).
 function centroid(poly: Point[]): Point {
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  return [xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length];
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const [x0, y0] = poly[k];
+    const [x1, y1] = poly[(k + 1) % poly.length];
+    const c = x0 * y1 - x1 * y0;
+    a += c;
+    cx += (x0 + x1) * c;
+    cy += (y0 + y1) * c;
+  }
+  if (Math.abs(a) < 1e-9) {
+    const xs = poly.map((p) => p[0]);
+    const ys = poly.map((p) => p[1]);
+    return [xs.reduce((s, v) => s + v, 0) / xs.length, ys.reduce((s, v) => s + v, 0) / ys.length];
+  }
+  return [cx / (3 * a), cy / (3 * a)];
 }
 
 export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
