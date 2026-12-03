@@ -1,0 +1,262 @@
+{
+  "$defs": {
+    "SlabPanel": {
+      "description": "One slab panel over one room, simply supported on the walls around it.",
+      "properties": {
+        "deflection_mm": {
+          "title": "Deflection Mm",
+          "type": "number"
+        },
+        "elements": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elements"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "level": {
+          "title": "Level",
+          "type": "integer"
+        },
+        "limit_mm": {
+          "title": "Limit Mm",
+          "type": "number"
+        },
+        "load_kN_m2": {
+          "title": "Load Kn M2",
+          "type": "number"
+        },
+        "margin": {
+          "title": "Margin",
+          "type": "number"
+        },
+        "method": {
+          "enum": [
+            "calculix",
+            "navier"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "navier_mm": {
+          "title": "Navier Mm",
+          "type": "number"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        },
+        "room_name": {
+          "title": "Room Name",
+          "type": "string"
+        },
+        "slab": {
+          "title": "Slab",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceLocator"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "span_x_mm": {
+          "title": "Span X Mm",
+          "type": "number"
+        },
+        "span_y_mm": {
+          "title": "Span Y Mm",
+          "type": "number"
+        },
+        "thickness_mm": {
+          "title": "Thickness Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "slab",
+        "room",
+        "room_name",
+        "level",
+        "span_x_mm",
+        "span_y_mm",
+        "thickness_mm",
+        "load_kN_m2",
+        "deflection_mm",
+        "navier_mm",
+        "limit_mm",
+        "margin",
+        "method",
+        "sources"
+      ],
+      "title": "SlabPanel",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    }
+  },
+  "description": "``slab_checks``: deflection of every floor and roof slab panel against its limit.",
+  "properties": {
+    "illustrative": {
+      "title": "Illustrative",
+      "type": "boolean"
+    },
+    "material": {
+      "additionalProperties": true,
+      "title": "Material",
+      "type": "object"
+    },
+    "pack": {
+      "title": "Pack",
+      "type": "string"
+    },
+    "panels": {
+      "items": {
+        "$ref": "#/$defs/SlabPanel"
+      },
+      "title": "Panels",
+      "type": "array"
+    },
+    "plan_uri": {
+      "title": "Plan Uri",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "0.2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "skipped": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Skipped",
+      "type": "array"
+    },
+    "solver_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Solver Version"
+    },
+    "structure_sha256": {
+      "title": "Structure Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "plan_uri",
+    "pack",
+    "structure_sha256",
+    "illustrative",
+    "material",
+    "panels"
+  ],
+  "title": "SlabChecks",
+  "type": "object"
+}

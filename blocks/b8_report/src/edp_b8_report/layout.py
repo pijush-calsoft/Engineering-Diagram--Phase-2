@@ -33,10 +33,22 @@ def signed_status(reviewer: str, date: str) -> tuple[str, str]:
 
 
 def title(meta: dict[str, Any]) -> str:
+    """The document title; another family's report (a floor plan, OD-79) gives its own in
+    ``meta["title"]``."""
+    if meta.get("title"):
+        return str(meta["title"])
     return f"Design insight report: {meta['part']} rev {meta['revision']}"
 
 
+def section_title(key: str, meta: dict[str, Any]) -> str:
+    """A section's heading: ``meta["section_titles"]`` may rename one for another family's report."""
+    return str((meta.get("section_titles") or {}).get(key) or TITLES[key])
+
+
 def meta_rows(report: Report, meta: dict[str, Any]) -> list[tuple[str, str]]:
+    if "rows" in meta:  # another family's report lists its own rows between the run and the schema
+        rows = [(str(a), str(b)) for a, b in meta["rows"]]
+        return [("Run", report.run_id), *rows, ("Report schema", report.schema_version)]
     changed = ", ".join(f"{k} {v:g} mm" for k, v in sorted((meta.get("overrides") or {}).items()))
     return [
         ("Run", report.run_id),

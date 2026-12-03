@@ -158,6 +158,11 @@ input {
 .kind-badge.kind-image {
   background: #6b4d8a;
 }
+/* Floor plans (OD-79): designed through chat or read from a drawing. */
+.kind-badge.kind-plan,
+.kind-badge.kind-floor_plan {
+  background: var(--trace);
+}
 .chip-warn {
   background: var(--amber-wash);
   color: var(--amber);

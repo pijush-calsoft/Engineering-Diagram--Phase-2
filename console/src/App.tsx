@@ -2,8 +2,11 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, watchRun } from "./api";
 import { Audit } from "./components/Audit";
 import { Chat } from "./components/Chat";
+import { DesignChat } from "./components/DesignChat";
+import { FloorPlanView } from "./components/FloorPlanView";
 import { Inspector, type Selection } from "./components/Inspector";
 import { BLOCK_META, Pipeline } from "./components/Pipeline";
+import { PlanPanel } from "./components/PlanPanel";
 import { type DesignResults, Results } from "./components/Results";
 import { ReviewQueue } from "./components/ReviewQueue";
 import { RunsList } from "./components/RunsList";
@@ -17,6 +20,7 @@ import type {
   DesignGraph,
   Envelopes,
   Flag,
+  FloorPlan,
   Geometry,
   Margins,
   QueueItem,
@@ -113,7 +117,13 @@ export function App() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"read" | "check" | "ask" | "audit">("read");
+  const [tab, setTab] = useState<"read" | "check" | "ask" | "audit" | "design" | "plan">("read");
+  // Floor plans (OD-79): the plan of the run on screen, the room picked on it, and whether a new design is
+  // being described (no run yet).
+  const [plan, setPlan] = useState<FloorPlan | null>(null);
+  const [planRoom, setPlanRoom] = useState<string | null>(null);
+  const [designing, setDesigning] = useState(false);
+  const [designKey, setDesignKey] = useState(0);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [queueOpen, setQueueOpen] = useState(false);
   const [results, setResults] = useState<DesignResults>(NO_RESULTS);
@@ -126,6 +136,7 @@ export function App() {
   const loaded = useRef<Set<string>>(new Set());
   const stopWatch = useRef<() => void>(() => undefined);
   const fileInput = useRef<HTMLInputElement>(null);
+  const planInput = useRef<HTMLInputElement>(null);
 
   const refreshRuns = useCallback(() => {
     api.runs().then(setRuns).catch(() => undefined);
@@ -181,6 +192,9 @@ export function App() {
       } else if (a.kind === "design_graph") {
         loaded.current.add(a.uri);
         setGraph(await api.artifact<DesignGraph>(a.uri));
+      } else if (a.kind === "floor_plan" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setPlan(await api.artifact<FloorPlan>(a.uri));
       } else if (a.kind === "similar_parts" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setSimilar(await api.artifact<SimilarParts>(a.uri));
@@ -239,7 +253,20 @@ export function App() {
     setResults(NO_RESULTS);
     setPrevious(null);
     setSurface("drawing");
+    setPlan(null);
+    setPlanRoom(null);
     loaded.current = new Set();
+  };
+
+  // Start describing a new floor plan in the design chat (no run until the chat produces a brief).
+  const startDesign = () => {
+    stopWatch.current();
+    reset();
+    setRunId(null);
+    history.replaceState(null, "", location.pathname);
+    setDesigning(true);
+    setDesignKey((k) => k + 1);
+    setTab("design");
   };
 
   const open = useCallback(
@@ -354,6 +381,21 @@ export function App() {
   const peak = useMemo(() => results.solverRuns?.runs[0]?.max_point_mm ?? null, [results.solverRuns]);
   const stoppedRuns = useMemo(() => runs.filter((r) => r.state === "stopped" && !r.running), [runs]);
   const waiting = queue.length + stoppedRuns.length;
+  const pipeline = view?.pipeline ?? (!runId && designing ? "floor_plan" : "drawing");
+  const isPlan = pipeline.startsWith("floor_plan");
+  const shownBlocks = useMemo(
+    () => blocks.filter((b) => (b.pipeline ?? "drawing") === pipeline),
+    [blocks, pipeline],
+  );
+  const planTabs = ["design", "plan", "audit"] as const;
+  const drawingTabs = ["read", "check", "ask", "audit"] as const;
+  const shownTab = isPlan
+    ? (planTabs as readonly string[]).includes(tab)
+      ? tab
+      : "design"
+    : (drawingTabs as readonly string[]).includes(tab)
+      ? tab
+      : "read";
 
   const titleBlock = (
     <table className="title-block" aria-label="Title block">
@@ -424,7 +466,7 @@ export function App() {
     </div>
   ) : (
     <div className="welcome">
-      <h2>Read an engineering drawing</h2>
+      <h2>Read a drawing, or design a floor plan</h2>
       <p>
         The platform reads the file, recognises its features and traces every value back to where it came from on the drawing.
       </p>
@@ -449,6 +491,15 @@ export function App() {
         </div>
       )}
       <p className="welcome-note">Use samples or internal drawings. Do not upload client drawings to this proof of concept.</p>
+      <div className="quick">
+        <span className="quick-label">Or design a floor plan</span>
+        <div className="quick-list">
+          <button className="quick-item" onClick={startDesign}>
+            <span className="kind-badge kind-plan">PLAN</span>
+            Describe the rooms you need; change the plan by asking
+          </button>
+        </div>
+      </div>
     </div>
   );
 
@@ -504,6 +555,27 @@ export function App() {
           <button className="secondary" onClick={() => fileInput.current?.click()}>
             Upload a file
           </button>
+          <button className="secondary" onClick={startDesign}>
+            Design a floor plan
+          </button>
+          <button className="secondary" onClick={() => planInput.current?.click()}>
+            Upload a floor plan
+          </button>
+          <input
+            ref={planInput}
+            type="file"
+            accept=".dxf"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                setDesigning(false);
+                setTab("plan");
+                begin(() => api.upload(f, "floor_plan_read"));
+              }
+              e.target.value = "";
+            }}
+          />
           <input
             ref={fileInput}
             type="file"
@@ -566,8 +638,12 @@ export function App() {
       <section className="runbar" aria-label="Current run">
         {runId ? (
           <div className="runbar-info">
-            <span className="runbar-file">{view?.upload?.filename ?? "Starting…"}</span>
-            {view?.upload?.kind && <span className="kind-badge">{view.upload.kind.toUpperCase()}</span>}
+            <span className="runbar-file">{view?.upload?.filename ?? view?.design?.title ?? "Starting…"}</span>
+            {isPlan ? (
+              <span className="kind-badge kind-plan">FLOOR PLAN</span>
+            ) : (
+              view?.upload?.kind && <span className="kind-badge">{view.upload.kind.toUpperCase()}</span>
+            )}
             <span className={`status-chip status-${stateKey}`}>{runState}</span>
             {nonInfoFlags > 0 && <span className="chip chip-warn">{nonInfoFlags} to review</span>}
             {infoFlags > 0 && <span className="chip">{infoFlags} notes</span>}
@@ -580,7 +656,7 @@ export function App() {
             <span className="runbar-file quiet">No run open</span>
           </div>
         )}
-        <Pipeline blocks={blocks} states={states} flags={flagCounts} />
+        <Pipeline blocks={shownBlocks} states={states} flags={flagCounts} />
       </section>
 
       <main
@@ -595,7 +671,15 @@ export function App() {
         onDrop={onDrop}
       >
         {runsOpen ? (
-          <RunsList runs={runs} current={runId} onOpen={open} onCollapse={() => setRunsOpen(false)} />
+          <RunsList
+            runs={runs}
+            current={runId}
+            onOpen={(id) => {
+              setDesigning(false);
+              open(id);
+            }}
+            onCollapse={() => setRunsOpen(false)}
+          />
         ) : (
           <button className="runs-rail" onClick={() => setRunsOpen(true)} aria-label="Show the runs list" title="Show the runs list">
             <span>»</span>
@@ -603,7 +687,41 @@ export function App() {
           </button>
         )}
         <div className="middle">
-          {hasModel && runId && (
+          {isPlan ? (
+            <>
+              {plan && runId && (
+                <div className="surface-switch" role="toolbar" aria-label="Show">
+                  <button className="layer" aria-pressed={surface === "drawing"} onClick={() => setSurface("drawing")}>
+                    Plan
+                  </button>
+                  <button className="layer" aria-pressed={surface === "model"} onClick={() => setSurface("model")}>
+                    3D model
+                  </button>
+                </div>
+              )}
+              {plan && runId && surface === "model" ? (
+                <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
+                  <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" />
+                </Suspense>
+              ) : plan ? (
+                <FloorPlanView plan={plan} selected={planRoom} onSelect={setPlanRoom} />
+              ) : (
+                <div className="workspace-empty">
+                  {runId ? (
+                    <p>Laying out the plan…</p>
+                  ) : (
+                    <div className="welcome">
+                      <h2>Design a floor plan</h2>
+                      <p>
+                        Describe it in the design chat on the right. The plan, its drawing and a 3D model appear here; every
+                        change you ask for is laid out again as a new run.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : hasModel && runId && (
             <div className="surface-switch" role="toolbar" aria-label="Show">
               <button className="layer" aria-pressed={surface === "drawing"} onClick={() => setSurface("drawing")}>
                 Drawing
@@ -613,7 +731,7 @@ export function App() {
               </button>
             </div>
           )}
-          {hasModel && runId && surface === "model" ? (
+          {isPlan ? null : hasModel && runId && surface === "model" ? (
             <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
               <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" peak={peak} />
             </Suspense>
@@ -637,21 +755,57 @@ export function App() {
           )}
         </div>
         <div className="side">
-          <div className="tabs" role="tablist" aria-label="Right panel">
-            <button role="tab" id="tab-read" aria-selected={tab === "read"} aria-controls="panel-read" onClick={() => setTab("read")}>
-              Read from the drawing
-            </button>
-            <button role="tab" id="tab-check" aria-selected={tab === "check"} aria-controls="panel-check" onClick={() => setTab("check")}>
-              Design check
-            </button>
-            <button role="tab" id="tab-ask" aria-selected={tab === "ask"} aria-controls="panel-ask" onClick={() => setTab("ask")}>
-              Ask about it
-            </button>
-            <button role="tab" id="tab-audit" aria-selected={tab === "audit"} aria-controls="panel-audit" onClick={() => setTab("audit")}>
-              Audit trail
-            </button>
+          {isPlan ? (
+            <div className="tabs" role="tablist" aria-label="Right panel">
+              <button role="tab" id="tab-design" aria-selected={shownTab === "design"} aria-controls="panel-design" onClick={() => setTab("design")}>
+                Design chat
+              </button>
+              <button role="tab" id="tab-plan" aria-selected={shownTab === "plan"} aria-controls="panel-plan" onClick={() => setTab("plan")}>
+                Plan
+              </button>
+              <button role="tab" id="tab-audit" aria-selected={shownTab === "audit"} aria-controls="panel-audit" onClick={() => setTab("audit")}>
+                Audit trail
+              </button>
+            </div>
+          ) : (
+            <div className="tabs" role="tablist" aria-label="Right panel">
+              <button role="tab" id="tab-read" aria-selected={shownTab === "read"} aria-controls="panel-read" onClick={() => setTab("read")}>
+                Read from the drawing
+              </button>
+              <button role="tab" id="tab-check" aria-selected={shownTab === "check"} aria-controls="panel-check" onClick={() => setTab("check")}>
+                Design check
+              </button>
+              <button role="tab" id="tab-ask" aria-selected={shownTab === "ask"} aria-controls="panel-ask" onClick={() => setTab("ask")}>
+                Ask about it
+              </button>
+              <button role="tab" id="tab-audit" aria-selected={shownTab === "audit"} aria-controls="panel-audit" onClick={() => setTab("audit")}>
+                Audit trail
+              </button>
+            </div>
+          )}
+          <div role="tabpanel" id="panel-design" aria-labelledby="tab-design" hidden={shownTab !== "design"} className="panel">
+            <DesignChat
+              key={designKey}
+              status={chatStatus}
+              runId={runId}
+              view={view}
+              onStarted={(id) => {
+                setDesigning(false);
+                open(id);
+                refreshRuns();
+              }}
+              onNew={startDesign}
+              onAnswered={refreshSpend}
+            />
           </div>
-          <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={tab !== "read"} className="panel">
+          <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden={shownTab !== "plan"} className="panel">
+            {runId && isPlan ? (
+              <PlanPanel runId={runId} view={view} plan={plan} selected={planRoom} onSelect={setPlanRoom} onReview={review} />
+            ) : (
+              <p className="quiet">The plan appears here once the design chat has laid one out.</p>
+            )}
+          </div>
+          <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={shownTab !== "read"} className="panel">
             {!runId && (
               <div className="panel-empty">
                 <p className="panel-empty-title">Nothing read yet</p>
@@ -674,7 +828,7 @@ export function App() {
               onReview={review}
             />
           </div>
-          <div role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={tab !== "check"} className="panel">
+          <div role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={shownTab !== "check"} className="panel">
             <Results
               runId={runId}
               view={view}
@@ -686,7 +840,7 @@ export function App() {
               onTrace={trace}
             />
           </div>
-          <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" hidden={tab !== "ask"} className="panel">
+          <div role="tabpanel" id="panel-ask" aria-labelledby="tab-ask" hidden={shownTab !== "ask"} className="panel">
             <Chat
               runId={runId}
               status={chatStatus}
@@ -696,8 +850,8 @@ export function App() {
               onAnswered={refreshSpend}
             />
           </div>
-          <div role="tabpanel" id="panel-audit" aria-labelledby="tab-audit" hidden={tab !== "audit"} className="panel">
-            <Audit runId={runId} view={view} active={tab === "audit"} selectedKey={selection?.key ?? null} onTrace={trace} />
+          <div role="tabpanel" id="panel-audit" aria-labelledby="tab-audit" hidden={shownTab !== "audit"} className="panel">
+            <Audit runId={runId} view={view} active={shownTab === "audit"} selectedKey={selection?.key ?? null} onTrace={trace} />
           </div>
         </div>
         {dragging && (

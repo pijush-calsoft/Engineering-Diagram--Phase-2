@@ -1,0 +1,210 @@
+import { useMemo, useState } from "react";
+import type { FloorPlan, PlanOpening, PlanWall, Point } from "../types";
+
+// Floor-plan sheet (OD-79): the plan the layout made, one level at a time, drawn from the floor_plan
+// artifact in millimetres. Walls are cut at their openings; doors show their swing, windows their glass.
+// Clicking a room selects it (the Plan tab shows its row in the room schedule).
+
+type Props = {
+  plan: FloorPlan;
+  selected: string | null;
+  onSelect: (roomId: string | null) => void;
+  titleBlock?: React.ReactNode;
+};
+
+const ROOM_FILL: Record<string, string> = {
+  living: "#f3efe4",
+  dining: "#f3efe4",
+  kitchen: "#eef2e6",
+  bedroom: "#e9eef4",
+  study: "#e9eef4",
+  bathroom: "#e5f0f2",
+  wc: "#e5f0f2",
+  utility: "#eceeee",
+  storage: "#eceeee",
+  hall: "#f6f7f6",
+  stair: "#ecebe8",
+};
+
+type Axis = { o: Point; u: Point; n: Point; len: number };
+
+function axis(w: PlanWall): Axis {
+  const dx = w.end[0] - w.start[0];
+  const dy = w.end[1] - w.start[1];
+  const len = Math.hypot(dx, dy) || 1;
+  return { o: w.start, u: [dx / len, dy / len], n: [-dy / len, dx / len], len };
+}
+
+function at(a: Axis, s: number, v = 0): Point {
+  return [a.o[0] + s * a.u[0] + v * a.n[0], a.o[1] + s * a.u[1] + v * a.n[1]];
+}
+
+function solidRuns(w: PlanWall, ops: PlanOpening[]): [number, number][] {
+  const a = axis(w);
+  const ext = w.exterior ? w.thickness / 2 : 0;
+  const runs: [number, number][] = [];
+  let s = -ext;
+  for (const o of [...ops].sort((p, q) => p.offset - q.offset)) {
+    const lo = o.offset - o.width / 2;
+    if (lo > s) runs.push([s, lo]);
+    s = Math.max(s, o.offset + o.width / 2);
+  }
+  if (a.len + ext > s) runs.push([s, a.len + ext]);
+  return runs;
+}
+
+// The centre of a polygon's area (not the average of its corners, which drifts on a stepped outline such as a
+// share of an open-plan space).
+function centroid(poly: Point[]): Point {
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const [x0, y0] = poly[k];
+    const [x1, y1] = poly[(k + 1) % poly.length];
+    const c = x0 * y1 - x1 * y0;
+    a += c;
+    cx += (x0 + x1) * c;
+    cy += (y0 + y1) * c;
+  }
+  if (Math.abs(a) < 1e-9) {
+    const xs = poly.map((p) => p[0]);
+    const ys = poly.map((p) => p[1]);
+    return [xs.reduce((s, v) => s + v, 0) / xs.length, ys.reduce((s, v) => s + v, 0) / ys.length];
+  }
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
+  const [level, setLevel] = useState(0);
+  const [W, D] = plan.footprint;
+  const lv = plan.levels.find((l) => l.index === level) ?? plan.levels[0];
+  // Drawing y runs down: flip the plan's y so north is up.
+  const P = (p: Point): string => `${p[0].toFixed(1)},${(D - p[1]).toFixed(1)}`;
+  const rooms = plan.rooms.filter((r) => r.level === lv.index);
+  const walls = plan.walls.filter((w) => w.level === lv.index);
+  const byWall = useMemo(() => {
+    const m = new Map<string, PlanOpening[]>();
+    for (const o of plan.openings) m.set(o.wall, [...(m.get(o.wall) ?? []), o]);
+    return m;
+  }, [plan]);
+  const roomById = useMemo(() => new Map(plan.rooms.map((r) => [r.id, r])), [plan]);
+  const margin = 1600;
+  const text = Math.max(W, D) / 55;
+
+  return (
+    <div className="plan-sheet">
+      {plan.levels.length > 1 && (
+        <div className="surface-switch" role="toolbar" aria-label="Level">
+          {plan.levels.map((l) => (
+            <button key={l.index} className="layer" aria-pressed={l.index === lv.index} onClick={() => setLevel(l.index)}>
+              {l.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <svg
+        className="plan-svg"
+        viewBox={`${-margin} ${-margin} ${W + 2 * margin} ${D + 2 * margin}`}
+        role="img"
+        aria-label={`${plan.name}, ${lv.name}: ${rooms.length} rooms`}
+      >
+        <g className="plan-rooms">
+          {rooms.map((r) => (
+            <polygon
+              key={r.id}
+              points={r.polygon.map(P).join(" ")}
+              fill={selected === r.id ? "var(--trace-wash)" : ROOM_FILL[r.type] ?? "#f1f2f1"}
+              stroke={selected === r.id ? "var(--trace)" : "none"}
+              strokeWidth={selected === r.id ? text / 6 : 0}
+              className="plan-room"
+              onClick={() => onSelect(selected === r.id ? null : r.id)}
+            >
+              <title>{`${r.name}: ${r.area_m2.toFixed(1)} m²`}</title>
+            </polygon>
+          ))}
+        </g>
+        <g className="plan-walls" fill="var(--ink)">
+          {walls.flatMap((w) => {
+            const a = axis(w);
+            const t = w.thickness / 2;
+            return solidRuns(w, byWall.get(w.id) ?? []).map(([s0, s1], i) => (
+              <polygon key={`${w.id}-${i}`} points={[at(a, s0, -t), at(a, s1, -t), at(a, s1, t), at(a, s0, t)].map(P).join(" ")} />
+            ));
+          })}
+        </g>
+        <g className="plan-openings" fill="none" strokeWidth={text / 10}>
+          {walls.flatMap((w) =>
+            (byWall.get(w.id) ?? []).map((o) => {
+              const a = axis(w);
+              const t = w.thickness / 2;
+              const s0 = o.offset - o.width / 2;
+              const s1 = o.offset + o.width / 2;
+              if (o.kind === "window") {
+                return (
+                  <g key={o.id} stroke="var(--trace)">
+                    {[-t, 0, t].map((v) => (
+                      <line key={v} x1={at(a, s0, v)[0]} y1={D - at(a, s0, v)[1]} x2={at(a, s1, v)[0]} y2={D - at(a, s1, v)[1]} />
+                    ))}
+                  </g>
+                );
+              }
+              const room = roomById.get(o.connects[0]);
+              let side = 1;
+              if (room) {
+                const [cx, cy] = centroid(room.polygon);
+                const m = at(a, o.offset);
+                side = (cx - m[0]) * a.n[0] + (cy - m[1]) * a.n[1] > 0 ? 1 : -1;
+              }
+              const face = t * side;
+              const hinge = at(a, s0, face);
+              const tip = at(a, s0, face + side * o.width);
+              const shut = at(a, s1, face);
+              // The swing: from the open leaf's tip to the closed position, around the hinge.
+              const sweep = side > 0 ? 1 : 0;
+              return (
+                <g key={o.id} stroke={o.kind === "entrance" ? "var(--redline)" : "var(--graphite)"}>
+                  <line x1={hinge[0]} y1={D - hinge[1]} x2={tip[0]} y2={D - tip[1]} />
+                  <path d={`M ${P(tip)} A ${o.width} ${o.width} 0 0 ${sweep} ${P(shut)}`} strokeDasharray={`${text / 3} ${text / 4}`} />
+                </g>
+              );
+            }),
+          )}
+        </g>
+        <g className="plan-labels" fontSize={text} textAnchor="middle">
+          {rooms.map((r) => {
+            const [cx, cy] = centroid(r.polygon);
+            return (
+              <text key={r.id} x={cx} y={D - cy} className="plan-label" pointerEvents="none">
+                <tspan x={cx} dy={-text * 0.2}>
+                  {r.name}
+                </tspan>
+                <tspan x={cx} dy={text * 1.2} className="plan-area">
+                  {r.area_m2.toFixed(1)} m²
+                </tspan>
+              </text>
+            );
+          })}
+        </g>
+        <g className="plan-dims" stroke="var(--graphite)" strokeWidth={text / 14} fontSize={text * 0.9} textAnchor="middle">
+          <line x1={0} y1={D + margin * 0.55} x2={W} y2={D + margin * 0.55} />
+          <line x1={0} y1={D + margin * 0.4} x2={0} y2={D + margin * 0.7} />
+          <line x1={W} y1={D + margin * 0.4} x2={W} y2={D + margin * 0.7} />
+          <text x={W / 2} y={D + margin * 0.5} stroke="none" fill="var(--ink)">
+            {(W / 1000).toFixed(2)} m
+          </text>
+          <line x1={-margin * 0.55} y1={0} x2={-margin * 0.55} y2={D} />
+          <line x1={-margin * 0.7} y1={0} x2={-margin * 0.4} y2={0} />
+          <line x1={-margin * 0.7} y1={D} x2={-margin * 0.4} y2={D} />
+          <text x={-margin * 0.65} y={D / 2} stroke="none" fill="var(--ink)" transform={`rotate(-90 ${-margin * 0.65} ${D / 2})`}>
+            {(D / 1000).toFixed(2)} m
+          </text>
+          <text x={W + margin * 0.5} y={-margin * 0.35} stroke="none" fill="var(--graphite)" fontSize={text * 1.1}>
+            N ↑
+          </text>
+        </g>
+      </svg>
+      {titleBlock}
+    </div>
+  );
+}

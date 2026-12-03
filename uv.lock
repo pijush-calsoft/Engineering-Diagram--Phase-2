@@ -32,6 +32,7 @@ members = [
     "edp-contracts",
     "edp-eval",
     "edp-fabric",
+    "edp-floorplan",
     "edp-gateway",
     "edp-kit",
     "edp-mcp",
@@ -1056,6 +1057,7 @@ dependencies = [
     { name = "edp-contracts" },
     { name = "edp-eval" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "edp-kit" },
     { name = "edp-mcp" },
@@ -1085,6 +1087,7 @@ requires-dist = [
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-eval", editable = "eval" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "edp-mcp", editable = "mcp" },
@@ -1334,6 +1337,7 @@ dependencies = [
     { name = "edp-b6-solvers" },
     { name = "edp-contracts" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "ezdxf" },
     { name = "opencv-python-headless" },
@@ -1351,6 +1355,7 @@ requires-dist = [
     { name = "edp-b6-solvers", editable = "blocks/b6_solvers" },
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "ezdxf", specifier = ">=1.3" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
@@ -1373,6 +1378,41 @@ requires-dist = [
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "python-multipart", specifier = ">=0.0.9" },
+]
+
+[[package]]
+name = "edp-floorplan"
+version = "0.1.0"
+source = { editable = "blocks/floorplan" }
+dependencies = [
+    { name = "edp-b1-parser" },
+    { name = "edp-b6-solvers" },
+    { name = "edp-b8-report" },
+    { name = "edp-contracts" },
+    { name = "edp-fabric" },
+    { name = "edp-gateway" },
+    { name = "edp-kit" },
+    { name = "ezdxf" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pydantic" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "edp-b1-parser", editable = "blocks/b1_parser" },
+    { name = "edp-b6-solvers", editable = "blocks/b6_solvers" },
+    { name = "edp-b8-report", editable = "blocks/b8_report" },
+    { name = "edp-contracts", editable = "contracts" },
+    { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-gateway", editable = "platform/gateway" },
+    { name = "edp-kit", editable = "platform/kit" },
+    { name = "ezdxf", specifier = ">=1.3" },
+    { name = "numpy", specifier = ">=2.4.6" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
+    { name = "scipy", specifier = ">=1.17.1" },
 ]
 
 [[package]]
@@ -1447,6 +1487,7 @@ dependencies = [
     { name = "edp-catalogue" },
     { name = "edp-contracts" },
     { name = "edp-fabric" },
+    { name = "edp-floorplan" },
     { name = "edp-gateway" },
     { name = "edp-kit" },
     { name = "langchain-core" },
@@ -1461,6 +1502,7 @@ requires-dist = [
     { name = "edp-catalogue", editable = "platform/catalogue" },
     { name = "edp-contracts", editable = "contracts" },
     { name = "edp-fabric", editable = "platform/fabric" },
+    { name = "edp-floorplan", editable = "blocks/floorplan" },
     { name = "edp-gateway", editable = "platform/gateway" },
     { name = "edp-kit", editable = "platform/kit" },
     { name = "langchain-core", specifier = ">=1.0" },

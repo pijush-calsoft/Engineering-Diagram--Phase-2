@@ -1,11 +1,12 @@
 """Artifact schemas v0.1 named in plan Phase 0, task 4, plus ``solver_runs`` (added 2026-11-26) and
-``envelope`` (added 2026-11-27)."""
+``envelope`` (added 2026-11-27), ``floor_plan_brief`` and ``floor_plan`` (added 2026-12-02, OD-79)."""
 
 from pydantic import BaseModel
 
 from edp_contracts.artifacts.cad_script import CadScript
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.envelope import Envelopes
+from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, PlanChecks, SlabChecks
 from edp_contracts.artifacts.geometry import Geometry
 from edp_contracts.artifacts.margins import Margins
 from edp_contracts.artifacts.report import Report
@@ -20,6 +21,10 @@ ARTIFACT_MODELS: dict[str, type[BaseModel]] = {
     "solver_runs": SolverRuns,
     "envelope": Envelopes,
     "report": Report,
+    "floor_plan_brief": PlanBrief,
+    "floor_plan": FloorPlan,
+    "plan_checks": PlanChecks,
+    "slab_checks": SlabChecks,
 }
 
 __all__ = [
@@ -27,8 +32,12 @@ __all__ = [
     "CadScript",
     "DesignGraph",
     "Envelopes",
+    "FloorPlan",
     "Geometry",
     "Margins",
+    "PlanBrief",
+    "PlanChecks",
     "Report",
+    "SlabChecks",
     "SolverRuns",
 ]

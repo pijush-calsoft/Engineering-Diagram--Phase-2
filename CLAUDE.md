@@ -44,8 +44,8 @@ The plan, the deck and its text copy are internal reference documents: they are 
 ```
 contracts/      edp-contracts: plug-in contract v0.1, artifact schemas, JSON Schema exports (contracts/schemas/)
 platform/       kit/ (event bus, block service), fabric/, catalogue/ (Phase 1 local adapters, ADR-0008); gateway/ (Model Gateway, ADR-0009; Presidio and benchmark, ADR-0013)
-blocks/         b1_parser (DXF, DWG, PDF, STEP, IGES, STL, scans), b2_interpretation (rule-based), b3_knowledge_graph (SQLite adapter), b4_generation (plate and bracket templates), b5_opencad (static check, sandbox, independent checks, STEP), b6_solvers (Gmsh; CalculiX, Code_Aster and FEniCSx connectors chosen by `params["solver"]`; mesh check, convergence study, FMEA input), b7_surrogate (DoE, GP surrogate, failure envelope, MLflow), b8_report (fact-checked DOCX and PDF, LLM narrative and judge, signed copies); optimiser/ (R2), twin/ (R3) not started
-domain_packs/   per-family material cards, load cases, FMEA sheet, block 7 DoE settings (construction; sheet_metal for brackets; ADR-0010)
+blocks/         b1_parser (DXF, DWG, PDF, STEP, IGES, STL, scans), b2_interpretation (rule-based), b3_knowledge_graph (SQLite adapter), b4_generation (plate and bracket templates), b5_opencad (static check, sandbox, independent checks, STEP), b6_solvers (Gmsh; CalculiX, Code_Aster and FEniCSx connectors chosen by `params["solver"]`; mesh check, convergence study, FMEA input), b7_surrogate (DoE, GP surrogate, failure envelope, MLflow), b8_report (fact-checked DOCX and PDF, LLM narrative and judge, signed copies); floorplan (floor plans: design chat, layout, DXF and 3D model, block `fp_design`; rules `fp_checks`, CalculiX slab check `fp_structure`, signed-off report `fp_report`; DXF reader `fp_read`; ADR-0014, OD-79, OD-81, OD-82); optimiser/ (R2), twin/ (R3) not started
+domain_packs/   per-family material cards, load cases, FMEA sheet, block 7 DoE settings (construction; sheet_metal for brackets; residential layout settings for floor plans, illustrative, OD-80; ADR-0010)
 orchestrator/   LangGraph graph, stub blocks 1-8, SQLite checkpointer (ADR-0001); console API, audit-trail input, locked signed copies, backup and restore
 console/        React + Vite + TS console (Phase 1 shell + chat panel, assistant-ui); served by edp_orchestrator.server
 mcp/            edp-mcp: MCP server, one tool per block, stdio only (ADR-0012)
@@ -88,11 +88,14 @@ uv run python -m edp_orchestrator.server --data-dir var/console --golden eval/go
 (cd console && npm run test:e2e)                                                # console end-to-end tests (Playwright, installed Edge; no model calls)
 uv run python -m edp_eval.synth --out eval/golden/data/synthetic --count 80 --seed 2026 --uri-prefix s3://edp-fabric/golden/synthetic
 uv run python -m edp_eval.synth --out eval/golden/data/construction --construction 24 --seed 2026 --uri-prefix s3://edp-fabric/golden/construction
+uv run python -m edp_eval.synth --out eval/golden/data/floorplans --floorplans 30 --seed 2026 --uri-prefix s3://edp-fabric/golden/floorplans   # floor-plan DXFs in three styles (OD-82)
+uv run python -m edp_eval.suites.floorplan_read --golden eval/golden/data/floorplans [--out FILE]   # floor-plan reading accuracy
 uv run python -m edp_orchestrator --file eval/golden/data/construction/con-iso-base_plate-003.dxf --data-dir var/con --real-blocks --domain-pack construction --approve-as design-lead   # drawing to signed report; needs CalculiX and Gmsh (setup guide §3a)
 # block 6 solver per run: params["solver"] = "calculix" (default), "code_aster" (OD-74) or "fenicsx" (OD-75), set with the CLI `--solver` flag or in the run params (an MCP tool call or `Orchestrator.start`); no console option yet; setup guide §3a
 uv run python -m edp_eval.suites.generation --golden eval/golden/data/synthetic --value-tol 1e-6 [--family bracket] [--workers 4]   # Phase 4 exit criteria (blocks 1 to 5)
 uv run python -m edp_eval.suites.mesh_convergence --golden eval/golden/data/construction --ids 006 003 000 --variant 003:30 --factors 1.41 1 0.71 0.5 --budget-s 200 --out var/mesh-convergence.json   # block 6 mesh convergence (OD-57); about 800 s, needs CalculiX and Gmsh
 uv run python -m edp_mcp --data-dir var/mcp   # MCP tools over stdio, one per block (ADR-0012, OD-69)
+# floor plans (OD-79, ADR-0014): in the console, "Design a floor plan" opens the design chat (POST /api/designs/chat; needs OPENAI_API_KEY with account credit); tests: uv run pytest blocks/floorplan/tests orchestrator/tests/test_console_floorplan.py (scripted model, no provider call)
 uv run python -m edp_orchestrator.backup backup --data-dir var/console --out backups/console.zip   # also: verify --archive <zip>; restore --archive <zip> --data-dir <new folder> (docs/runbooks/console.md)
 ```
 

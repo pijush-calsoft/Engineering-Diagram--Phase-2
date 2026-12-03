@@ -40,7 +40,8 @@ def wait(client: TestClient, run_id: str) -> dict:
 
 def test_blocks_list_real_and_stub(client):
     c, _ = client
-    blocks = {b["name"]: b["real"] for b in c.get("/api/blocks").json()}
+    listed = c.get("/api/blocks").json()
+    blocks = {b["name"]: b["real"] for b in listed if b["pipeline"] == "drawing"}
     assert len(blocks) == 8 and all(blocks.values())  # no stub left since block 7 was built
 
 

@@ -94,6 +94,10 @@ def test_every_schema_exports(tmp_path):
         "solver_runs",
         "envelope",
         "report",
+        "floor_plan_brief",
+        "floor_plan",
+        "plan_checks",
+        "slab_checks",
     }
     paths = write_schemas(tmp_path)
     assert len(paths) == len(all_schemas())

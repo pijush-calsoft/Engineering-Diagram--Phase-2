@@ -19,6 +19,7 @@ from edp_b8_report.layout import (
     TITLES,
     claim_rows,
     meta_rows,
+    section_title,
     title,
 )
 from edp_contracts.artifacts.report import Report
@@ -40,7 +41,7 @@ def to_docx(report: Report, meta: dict[str, Any], status_line: tuple[str, str] |
         row = table.add_row().cells
         row[0].text, row[1].text = label, value
     for section in report.sections:
-        doc.add_heading(TITLES[section.key], level=1)
+        doc.add_heading(section_title(section.key, meta), level=1)
         doc.add_paragraph(section.text)
     doc.add_heading(CLAIMS_TITLE, level=1)
     claims = doc.add_table(rows=1, cols=4)

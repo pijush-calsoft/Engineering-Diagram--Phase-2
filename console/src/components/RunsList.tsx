@@ -12,6 +12,7 @@ const KIND_TEXT: Record<string, string> = {
   step: "STEP",
   iges: "IGES",
   stl: "STL",
+  floor_plan: "PLAN",
 };
 
 const STATE_TEXT: Record<string, string> = {

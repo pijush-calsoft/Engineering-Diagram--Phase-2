@@ -21,9 +21,9 @@ from edp_b8_report.layout import (
     CLAIMS_TITLE,
     DRAFT_LEAD,
     DRAFT_REST,
-    TITLES,
     claim_rows,
     meta_rows,
+    section_title,
     title,
 )
 from edp_contracts.artifacts.report import Report
@@ -77,7 +77,7 @@ def to_typst(report: Report, meta: dict[str, Any], status_line: tuple[str, str] 
     for section in report.sections:
         lines += [
             "",
-            f"#heading(level: 1)[#{typst_str(TITLES[section.key])}]",
+            f"#heading(level: 1)[#{typst_str(section_title(section.key, meta))}]",
             f"#par[#{typst_str(section.text)}]",
         ]
     rows = [CLAIMS_HEAD, *claim_rows(report)]

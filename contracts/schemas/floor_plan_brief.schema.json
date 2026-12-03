@@ -1,0 +1,169 @@
+{
+  "$defs": {
+    "RoomSpec": {
+      "properties": {
+        "area_m2": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target net floor area in square metres",
+          "title": "Area M2"
+        },
+        "depth_m": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fixed clear depth, if asked for",
+          "title": "Depth M"
+        },
+        "level": {
+          "default": 0,
+          "description": "Storey index, 0 = ground floor",
+          "minimum": 0,
+          "title": "Level",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Room name as the person would say it, e.g. 'Bedroom 2'",
+          "title": "Name",
+          "type": "string"
+        },
+        "side": {
+          "default": "any",
+          "description": "Outside wall the room must face, only if the person asked",
+          "enum": [
+            "north",
+            "south",
+            "east",
+            "west",
+            "any"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "living",
+            "kitchen",
+            "dining",
+            "bedroom",
+            "bathroom",
+            "wc",
+            "study",
+            "utility",
+            "storage",
+            "hall",
+            "stair",
+            "garage",
+            "other"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "width_m": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fixed clear width along the row, if asked for",
+          "title": "Width M"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "RoomSpec",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "assumptions": {
+      "description": "Every value the person did not give, in plain words",
+      "items": {
+        "type": "string"
+      },
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "entrance_side": {
+      "default": "west",
+      "description": "Outside wall with the entrance door",
+      "enum": [
+        "north",
+        "south",
+        "east",
+        "west",
+        "any"
+      ],
+      "title": "Entrance Side",
+      "type": "string"
+    },
+    "footprint_depth_m": {
+      "description": "Outside depth, south to north, in metres",
+      "exclusiveMinimum": 0,
+      "title": "Footprint Depth M",
+      "type": "number"
+    },
+    "footprint_width_m": {
+      "description": "Outside width, west to east, in metres",
+      "exclusiveMinimum": 0,
+      "title": "Footprint Width M",
+      "type": "number"
+    },
+    "levels": {
+      "default": 1,
+      "description": "Number of storeys",
+      "maximum": 4,
+      "minimum": 1,
+      "title": "Levels",
+      "type": "integer"
+    },
+    "name": {
+      "description": "Short name of the design, e.g. '2-bed flat'",
+      "title": "Name",
+      "type": "string"
+    },
+    "rooms": {
+      "items": {
+        "$ref": "#/$defs/RoomSpec"
+      },
+      "minItems": 1,
+      "title": "Rooms",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "0.2.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "footprint_width_m",
+    "footprint_depth_m",
+    "rooms"
+  ],
+  "title": "PlanBrief",
+  "type": "object"
+}
