@@ -126,6 +126,205 @@ button.secondary:not(:disabled):hover {
   background: rgba(255, 255, 255, 0.07);
   color: #b9cbd3;
   border: 1px solid rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+
+/* Header layout: brand left, actions right, on one row down to 72rem; below that the actions
+   drop to their own full-width row instead of wrapping button by button. */
+.masthead {
+  flex-wrap: nowrap;
+  gap: 1rem 1.5rem;
+  padding: 0.55rem 1.25rem;
+  z-index: 10;
+}
+.brand {
+  min-width: 0;
+}
+.brand h1 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+}
+.controls {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.masthead button,
+.masthead .select-wrap select {
+  height: 2.25rem;
+  font-size: var(--step--1);
+  white-space: nowrap;
+}
+.masthead button {
+  padding: 0 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+/* Sample picker and Run read as one control. */
+.sample-group {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.sample-group .select-wrap {
+  min-width: 0;
+}
+.controls .sample-group select {
+  min-width: 0;
+  width: clamp(11rem, 16vw, 17rem);
+  max-width: none;
+  border-radius: 8px 0 0 8px;
+  border-right: 0;
+  text-overflow: ellipsis;
+}
+.sample-group > button {
+  border-radius: 0 8px 8px 0;
+}
+.controls-divider {
+  flex: none;
+  width: 1px;
+  height: 1.5rem;
+  margin: 0 0.25rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+.masthead .queue-count {
+  margin-left: 0.15rem;
+  min-width: 1.35rem;
+  line-height: 1.35rem;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.85);
+}
+.masthead .queue-count.is-waiting {
+  color: #fff;
+  background: var(--redline);
+}
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Menu button (MenuButton.tsx) */
+.menu {
+  position: relative;
+  display: inline-flex;
+}
+.menu-caret {
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: 0.15rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform 0.15s;
+  opacity: 0.8;
+}
+.menu-trigger[aria-expanded="true"] .menu-caret {
+  transform: translateY(15%) rotate(-135deg);
+}
+.menu-list {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  min-width: 16rem;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgba(6, 18, 26, 0.18), 0 2px 6px rgba(6, 18, 26, 0.08);
+  animation: menu-in 0.12s ease-out;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.masthead .menu-list .menu-item,
+.menu-item {
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  text-align: left;
+  font-family: var(--body);
+  white-space: normal;
+}
+.menu-item:not(:disabled):hover,
+.menu-item:focus-visible {
+  background: var(--teal-50);
+  filter: none;
+  outline: none;
+}
+.menu-item-label {
+  font-size: var(--step-0);
+  font-weight: 600;
+}
+.menu-item-hint {
+  font-size: var(--step--1);
+  font-weight: 400;
+  color: var(--graphite);
+}
+
+@media (max-width: 72rem) {
+  .masthead {
+    flex-wrap: wrap;
+  }
+  .controls {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .controls-divider {
+    display: none;
+  }
+  .menu-list {
+    left: 0;
+    right: auto;
+  }
+}
+@media (max-width: 44rem) {
+  .sample-group {
+    flex: 1 1 100%;
+  }
+  .sample-group .select-wrap {
+    flex: 1 1 auto;
+  }
+  .controls .sample-group select {
+    width: 100%;
+  }
 }
 
 /* ---------- Dropdowns ---------- */
@@ -226,6 +425,25 @@ button.layer[aria-pressed="true"] .layer-count {
   position: relative;
   overflow: hidden;
   border: 1px solid #dfe6ea;
+  max-width: 40rem;
+  padding: 1.75rem;
+  gap: 0.9rem;
+  flex-shrink: 0;
+}
+.welcome h2 {
+  font-size: var(--step-2);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.welcome > p {
+  font-size: var(--step-0);
+  line-height: 1.55;
+}
+.dropzone-title {
+  font-weight: 600;
+}
+.quick-item {
+  min-height: 2.6rem;
 }
 .welcome::before {
   content: "";
@@ -631,11 +849,16 @@ button.layer {
 
 /* ---------- Features merged from r1-construction-slice, in the redesign style ---------- */
 /* Four right-panel tabs in the segmented control */
+/* Widths follow the label (the long "Read from the drawing" gets more room) and lines are
+   balanced, so no tab breaks onto a third line in the 21rem panel. */
 .tabs button {
-  font-size: 0.8rem;
+  flex: 1 1 auto;
+  min-height: 2.6rem;
+  font-size: 0.78rem;
   line-height: 1.2;
-  padding: 0.45rem 0.3rem;
+  padding: 0.35rem 0.45rem;
   white-space: normal;
+  text-wrap: balance;
   text-align: center;
 }
 
@@ -689,7 +912,7 @@ button.layer {
 .results h2,
 .audit h2 {
   font-size: 0.78rem;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--graphite);
   font-family: var(--body);
@@ -697,4 +920,307 @@ button.layer {
 .results section + section,
 .audit section + section {
   border-top: 1px solid var(--grid);
+}
+
+/* ---------- Finishing pass: numbers, colour by meaning, section rhythm ---------- */
+/* Tabular figures only where numbers are compared in columns. On the whole page they also
+   gave Inter's hyphens and dots fixed widths, so file names read "con - iso - base". */
+table,
+dd,
+.facts,
+.param,
+.count,
+.log-count,
+.queue-count,
+.layer-count,
+.zoom-level,
+.tl-seq,
+.step-icon,
+.step-flags,
+.score,
+.env-figures,
+.audit-table,
+.room-schedule,
+.title-block {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Runs list: a status stripe in the run's colour, one-line rows. */
+.run-item {
+  border-left: 3px solid transparent;
+  padding: 0.5rem 0.55rem;
+  align-items: center;
+}
+.run-item.state-completed {
+  border-left-color: var(--ok);
+}
+.run-item.state-running {
+  border-left-color: var(--teal-500);
+}
+.run-item.state-awaiting_review {
+  border-left-color: var(--amber);
+}
+.run-item.state-stopped,
+.run-item.state-rejected {
+  border-left-color: var(--redline);
+}
+.run-item[aria-current="true"] {
+  border-left-width: 3px;
+}
+.run-main {
+  flex: 1 1 auto;
+}
+.run-meta {
+  flex-wrap: wrap;
+  white-space: nowrap;
+}
+.runs h2 {
+  font-size: var(--step-1);
+  font-weight: 650;
+}
+
+/* Right-panel tabs: the active tab carries the accent. */
+.tabs button[aria-selected="true"] {
+  color: var(--teal-600);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(15, 29, 38, 0.12), inset 0 -2px 0 var(--teal-500);
+}
+
+/* Section headings in the panels: a short accent bar, uniform spacing. */
+.inspector h2,
+.results h2,
+.audit h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+.inspector h2::before,
+.results h2::before,
+.audit h2::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 0.85rem;
+  border-radius: 2px;
+  background: var(--teal-500);
+}
+.inspector section,
+.results section,
+.audit section {
+  padding-block: 0.85rem;
+}
+
+/* Empty-state card in the side panel */
+.panel-empty {
+  border-style: solid;
+  border-color: #dfe6ea;
+  background: linear-gradient(180deg, #f7fafb 0%, #f1f5f7 100%);
+}
+
+/* Welcome card: the upload target leads with a round accent icon. */
+.dropzone-icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.25rem;
+  border-radius: 50%;
+  font-size: 1.25rem;
+  color: #fff;
+  background: linear-gradient(180deg, var(--teal-500), var(--teal-600));
+  box-shadow: 0 4px 12px rgba(11, 114, 133, 0.28);
+}
+.quick-item {
+  transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+}
+.quick-item:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+/* Run bar chips sit on the same baseline as the file name. */
+.runbar-info {
+  align-self: center;
+}
+.step.state-done .step-title {
+  color: #155c36;
+}
+.step.state-running .step-title {
+  color: var(--teal-600);
+}
+.step.state-review .step-title {
+  color: #7a4205;
+}
+
+/* No page-level sideways scroll at any width; wide content (tables, code) scrolls in its own box. */
+html,
+body {
+  overflow-x: hidden;
+}
+
+/* Stopped-run banner: one slim line; a long error ends in an ellipsis (full text on hover). */
+.stopped-note {
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  margin: 0.5rem 1.25rem 0;
+  padding: 0.35rem 0.4rem 0.35rem 0.9rem;
+  font-size: var(--step--1);
+}
+.stopped-note p {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stopped-note button {
+  flex: none;
+  height: 2rem;
+  padding: 0 0.9rem;
+}
+@media (max-width: 44rem) {
+  .stopped-note {
+    margin: 0.5rem 0.75rem 0;
+  }
+}
+
+/* Tabs: never narrower than a short label, so "Ask about it" stays on two lines at most. */
+.tabs button {
+  min-width: 4.75rem;
+}
+
+/* ---------- Colour pass: status reads at a glance, accents where the eye should go ---------- */
+/* A thin teal rule under the header ties it to the accent colour. */
+.masthead {
+  border-bottom: 0;
+  box-shadow: inset 0 -2px 0 rgba(14, 138, 159, 0.55), 0 2px 8px rgba(6, 18, 26, 0.25);
+}
+
+/* Pipeline: finished steps are tinted green, the running step teal, review amber. */
+.step.state-done .step-body {
+  background: linear-gradient(180deg, #f1faf4 0%, #e3f4e9 100%);
+  border-color: rgba(29, 122, 70, 0.35);
+}
+.step.state-running .step-body {
+  background: linear-gradient(180deg, #ecf8fa 0%, #dcf0f4 100%);
+  box-shadow: 0 0 0 3px rgba(14, 138, 159, 0.12);
+}
+.step.state-review .step-body {
+  box-shadow: 0 0 0 3px rgba(169, 90, 7, 0.12);
+}
+.step.state-failed .step-body {
+  box-shadow: 0 0 0 3px rgba(196, 42, 51, 0.1);
+}
+.step.state-done .step-icon {
+  background: linear-gradient(180deg, #23915a, var(--ok));
+}
+
+/* Run bar chips: notes read as information (blue), not as a disabled grey. */
+.runbar .chip:not(.chip-warn):not(.chip-danger) {
+  background: #eaf1fb;
+  color: #2d5a94;
+  border-color: rgba(45, 90, 148, 0.18);
+}
+
+/* 3D viewer: a soft studio backdrop behind the transparent canvas. */
+.viewer3d {
+  background:
+    radial-gradient(120% 90% at 50% 35%, #ffffff 0%, #eef3f6 55%, #dde6ec 100%);
+}
+
+/* Download links (audit trail, reports): teal outlined pills with a download mark. */
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid rgba(11, 114, 133, 0.45);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--teal-600);
+  font-weight: 600;
+  font-size: var(--step--1);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.button-link::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v13M6 11l6 6 6-6M4 21h16'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v13M6 11l6 6 6-6M4 21h16'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.button-link:hover {
+  background: var(--teal-50);
+  border-color: var(--teal-500);
+}
+
+/* Run activity: each event type has its colour; the summary's latest event is accented. */
+.tl {
+  border: 1px solid transparent;
+}
+.tl-ok {
+  background: linear-gradient(90deg, rgba(29, 122, 70, 0.06), transparent 70%);
+}
+.tl-run {
+  background: linear-gradient(90deg, rgba(14, 138, 159, 0.06), transparent 70%);
+}
+.tl-warn {
+  background: linear-gradient(90deg, rgba(169, 90, 7, 0.08), transparent 70%);
+}
+.tl-bad {
+  background: linear-gradient(90deg, rgba(196, 42, 51, 0.08), transparent 70%);
+}
+.tl-status.st-ok {
+  background: var(--ok);
+  color: #fff;
+}
+.tl-status.st-needs_review {
+  background: var(--amber);
+  color: #fff;
+}
+.tl-status.st-failed {
+  background: var(--redline);
+  color: #fff;
+}
+.log-last {
+  color: var(--teal-600);
+  font-weight: 600;
+}
+.log[open] summary {
+  border-bottom: 1px solid var(--grid);
+}
+
+/* Runs list: the open run is a clear teal card. */
+.run-item[aria-current="true"] {
+  background: linear-gradient(180deg, #e9f6f8 0%, #dcf0f4 100%);
+  border-color: rgba(11, 114, 133, 0.35);
+  box-shadow: 0 1px 3px rgba(11, 114, 133, 0.12);
+}
+
+/* Kind badges: one colour per file family. */
+.kind-badge.kind-dxf,
+.kind-badge.kind-dwg {
+  background: #1f3a4d;
+}
+
+/* Value boxes in the panels pick up a faint teal tint. */
+.facts {
+  background: linear-gradient(180deg, #f5f9fa 0%, #eef4f6 100%);
+  border: 1px solid #e3ebee;
+}
+
+/* Model spend chip: amount only on narrower screens (the label stays for screen readers). */
+@media (max-width: 84rem) {
+  .spend-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }

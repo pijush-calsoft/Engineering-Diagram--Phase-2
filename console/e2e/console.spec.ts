@@ -104,7 +104,8 @@ test("chat answers list their sources and a source traces to the drawing (mocked
 
 test("an unreadable upload is refused with a clear message", async ({ page }) => {
   await page.goto("/");
-  await page.locator('input[type="file"]').setInputFiles({ name: "notes.dxf", mimeType: "text/plain", buffer: Buffer.from("not a drawing") });
+  // The general upload input; the masthead also has a DXF-only input for floor plans.
+  await page.locator('input[type="file"][accept*=".step"]').setInputFiles({ name: "notes.dxf", mimeType: "text/plain", buffer: Buffer.from("not a drawing") });
   await expect(page.getByRole("alert")).toContainText(/not|unsupported|recognised|type/i);
 });
 

@@ -82,7 +82,9 @@ export function RunsList({ runs, current, onOpen, onCollapse }: Props) {
                 >
                   <span className={`kind-badge kind-${r.kind}`}>{KIND_TEXT[r.kind] ?? r.kind}</span>
                   <span className="run-main">
-                    <span className="run-file">{r.filename}</span>
+                    <span className="run-file" title={r.filename}>
+                      {r.filename}
+                    </span>
                     <span className="run-meta">
                       <span className={`dot dot-${state}`} aria-hidden="true" />
                       <span>{r.running ? "Running" : STATE_TEXT[r.state] ?? r.state}</span>

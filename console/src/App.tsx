@@ -5,6 +5,7 @@ import { Chat } from "./components/Chat";
 import { DesignChat } from "./components/DesignChat";
 import { FloorPlanView } from "./components/FloorPlanView";
 import { Inspector, type Selection } from "./components/Inspector";
+import { MenuButton } from "./components/MenuButton";
 import { BLOCK_META, Pipeline } from "./components/Pipeline";
 import { PlanPanel } from "./components/PlanPanel";
 import { type DesignResults, Results } from "./components/Results";
@@ -490,7 +491,6 @@ export function App() {
           </div>
         </div>
       )}
-      <p className="welcome-note">Use samples or internal drawings. Do not upload client drawings to this proof of concept.</p>
       <div className="quick">
         <span className="quick-label">Or design a floor plan</span>
         <div className="quick-list">
@@ -500,6 +500,7 @@ export function App() {
           </button>
         </div>
       </div>
+      <p className="welcome-note">Use samples or internal drawings. Do not upload client drawings to this proof of concept.</p>
     </div>
   );
 
@@ -522,12 +523,13 @@ export function App() {
             <path d="M9 10h14M9 16h14M9 22h8M21 20l2 2 4-5" />
           </svg>
           <h1>Engineering Diagram Platform</h1>
-          <span className="tag">POC</span>
         </div>
         <div className="controls">
           {samples.length > 0 && (
-            <>
-              <label htmlFor="sample">Sample</label>
+            <div className="sample-group">
+              <label htmlFor="sample" className="visually-hidden">
+                Sample
+              </label>
               <div className="select-wrap">
                 <select id="sample" value={sample} onChange={(e) => setSample(e.target.value)}>
                   {Object.entries(
@@ -550,17 +552,19 @@ export function App() {
               <button onClick={() => begin(() => api.runSample(sample))} disabled={!sample}>
                 Run sample
               </button>
-            </>
+            </div>
           )}
+          <span className="controls-divider" aria-hidden="true" />
           <button className="secondary" onClick={() => fileInput.current?.click()}>
             Upload a file
           </button>
-          <button className="secondary" onClick={startDesign}>
-            Design a floor plan
-          </button>
-          <button className="secondary" onClick={() => planInput.current?.click()}>
-            Upload a floor plan
-          </button>
+          <MenuButton
+            label="Floor plan"
+            items={[
+              { label: "Design a floor plan", hint: "Describe the rooms in a chat", onSelect: startDesign },
+              { label: "Upload a floor plan", hint: "Read a DXF drawing", onSelect: () => planInput.current?.click() },
+            ]}
+          />
           <input
             ref={planInput}
             type="file"
@@ -600,7 +604,8 @@ export function App() {
           </button>
           {spend && chatStatus?.available && (
             <span className="spend" title="Model calls logged by the Model Gateway">
-              Model spend {money(spend.spent_usd)}
+              <span className="spend-label">Model spend </span>
+              {money(spend.spent_usd)}
             </span>
           )}
         </div>
@@ -627,7 +632,7 @@ export function App() {
 
       {runId && view?.status.state === "stopped" && !view.running && (
         <div className="stopped-note" role="status">
-          <p>
+          <p title={view.status.error ?? undefined}>
             This run stopped before it finished{view.status.error ? `: ${view.status.error}` : ""}. Its completed blocks are
             kept.
           </p>
@@ -638,7 +643,9 @@ export function App() {
       <section className="runbar" aria-label="Current run">
         {runId ? (
           <div className="runbar-info">
-            <span className="runbar-file">{view?.upload?.filename ?? view?.design?.title ?? "Starting…"}</span>
+            <span className="runbar-file" title={view?.upload?.filename ?? view?.design?.title ?? undefined}>
+              {view?.upload?.filename ?? view?.design?.title ?? "Starting…"}
+            </span>
             {isPlan ? (
               <span className="kind-badge kind-plan">FLOOR PLAN</span>
             ) : (

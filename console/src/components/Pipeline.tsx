@@ -46,7 +46,7 @@ function StepItem({ step }: { step: Step }) {
   const meta = BLOCK_META[step.info.name] ?? { title: step.info.name, output: "" };
   const stub = !step.info.real;
   return (
-    <li className={`step state-${step.state} ${stub ? "is-stub" : ""}`}>
+    <li className={`step state-${step.state} ${stub ? "is-stub" : ""} ${step.flags > 0 ? "has-flags" : ""}`}>
       <div
         className="step-body"
         aria-label={`${step.index}. ${meta.title}: ${STATE_TEXT[step.state]}${step.flags ? `, ${step.flags} flags` : ""}`}

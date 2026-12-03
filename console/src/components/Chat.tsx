@@ -151,13 +151,36 @@ function RunChat({ runId, selectedKey, onCite, onAnswered }: Omit<Props, "status
   );
 }
 
+// Shown when the Model Gateway has no usable model (for example no OPENAI_API_KEY in .env): a
+// deliberate, explained state rather than a bare line of text.
+export function ModelUnavailable({ reason, what }: { reason?: string | null; what: string }) {
+  return (
+    <div className="model-off" role="status">
+      <span className="model-off-icon" aria-hidden="true">
+        !
+      </span>
+      <div className="model-off-body">
+        <p className="model-off-title">{what}</p>
+        <p className="model-off-reason">{reason || "The Model Gateway has no model configured."}</p>
+        <p className="model-off-hint">
+          Add the key to <code>.env</code> at the repository root and restart the console server. Reading drawings, the design
+          check and the audit trail work without it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function Chat({ runId, status, spend, selectedKey, onCite, onAnswered }: Props) {
   return (
     <section className="chat" aria-label="Ask about this drawing">
       {status && !status.available ? (
-        <p className="quiet">{status.reason}</p>
+        <ModelUnavailable reason={status.reason} what="Questions need a model connection" />
       ) : !runId ? (
-        <p className="quiet">Run a sample or upload a drawing, then ask about it here.</p>
+        <div className="panel-empty">
+          <p className="panel-empty-title">Ask about a drawing</p>
+          <p className="quiet">Run a sample or upload a drawing, then ask about it here. Every answer lists the facts it used.</p>
+        </div>
       ) : (
         // A new run starts a new conversation.
         <RunChat key={runId} runId={runId} selectedKey={selectedKey} onCite={onCite} onAnswered={onAnswered} />
