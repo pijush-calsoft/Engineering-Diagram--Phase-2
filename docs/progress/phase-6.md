@@ -160,3 +160,22 @@ Deck slide 77: "Signed copies are locked". Code: `orchestrator/src/edp_orchestra
 Not decided (OD-77): PDF/A; who may sign (today anyone who can reach the local console); the Fabric `final` zone and lakeFS branch protection; a cryptographic signature (today hashes only); the wording (OD-40). MCP calls to block 8 do not sign (OD-69).
 
 Verification: the builder reported 8 tests in `orchestrator/tests/test_platform_signoff.py`. Coordinator, 2026-11-30: run with the block 6 and gateway tests ([phase-5.md](phase-5.md) §9), exit 0; `--collect-only` lists 8 sign-off tests. The console view and a signed demo run were not checked by the coordinator.
+
+## Console layout and visual pass (2026-12-03, branch `ui-ux-polish`)
+
+Problem found at laptop widths and 125 to 150 % zoom: the start card overlapped the pipeline strip (`.workspace-empty` used `align-items: center`, which overflows upwards when the card is taller than its box), step names were cut off or spilled out of their pills, and the masthead broke into two uneven rows.
+
+Done:
+- Empty state: safe centring (`margin: auto`, `safe center`) with its own scroll.
+- Pipeline stepper: steps share the row by content, two-word titles wrap, pills never narrower than their longest word; `@container pipeline` queries compact it (status line hidden, smaller titles, then icons only, keeping the title of a running, review or failed step). No sideways scroll.
+- Masthead: one row down to 72rem; sample picker and Run joined; floor-plan actions in `components/MenuButton.tsx` (WAI-ARIA menu button); POC tag removed; spend chip shows the amount only below 84rem.
+- Runs list: one-line names with a tooltip, status stripe per state. Tabs at most two lines. Stopped-run banner on one line.
+- Type: Inter Variable (`@fontsource-variable/inter`, OFL-1.1, bundled for offline use, OD-2) replaces Barlow; tabular figures limited to number columns (on the whole page Inter also gave hyphens fixed widths).
+- Colour by meaning: green done, teal running/selected, amber review, red failed (stepper, run bar, timeline, runs list); teal download pills; studio backdrop behind a transparent 3D canvas; audit rows stacked; review-queue cards; model-unavailable notice in both chats.
+- e2e: "an unreadable upload is refused" now selects the general upload input; the floor-plan DXF input added in `c452d70` made the old selector match two elements (it failed on `main` too).
+
+Files: `console/src/{App.tsx,main.tsx,styles.css,redesign.css,polish.css}`, `console/src/components/{MenuButton.tsx (new),Pipeline.tsx,RunsList.tsx,Viewer3D.tsx,Chat.tsx,DesignChat.tsx}`, `console/e2e/console.spec.ts`, `console/package.json`, `console/package-lock.json`, `console/README.md`.
+
+Verification: `bash scripts/ci/run_ci.sh` exit 0 (ruff, mypy 146 files, 661 passed / 14 skipped, requirements in sync, licence gates, console type check; SBOM and ScanCode skipped, not installed). `npm run test:e2e` 12/12 passed. A Playwright layout check at 375, 768, 1024, 1280x633, 1440, 1536, 1920 and 2560 px, with no run and with a run open, found no sideways scroll on the page or in any element, no overlap of the start card and run bar, no step text outside its pill and no clipped step title.
+
+Pending: the first construction run after a reboot can time out in block 5 (cold `import cadquery` measured about 121 s against the 120 s sandbox limit; about 6 s warm). Warm-up at server start or a different limit needs an owner decision.

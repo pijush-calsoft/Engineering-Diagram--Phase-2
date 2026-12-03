@@ -9,8 +9,8 @@ import type { Mesh, Solid } from "../types";
 // selected value's locators (STEP entity ids) are highlighted.
 
 const INK = 0x1f2b33;
-const BODY = 0xdfe5e6;
-const TRACE = 0x147a93;
+const BODY = 0xc7d3dc; // light steel blue, reads against the studio backdrop
+const TRACE = 0x0e8a9f;
 const PEAK = 0xc62b35; // redline
 
 type Props = {
@@ -41,9 +41,9 @@ export function Viewer3D({ runId, solids, traced, units, source = "input", peak 
   useEffect(() => {
     const el = host.current;
     if (!el || !mesh) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setClearColor(0xfbfcfb);
+    renderer.setClearColor(0x000000, 0); // transparent: the CSS backdrop shows through
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1e7);
@@ -61,7 +61,7 @@ export function Viewer3D({ runId, solids, traced, units, source = "input", peak 
     const ranges = mesh.faces.length ? mesh.faces : [{ handle: null, start: 0, count: mesh.indices.length / 3 }];
     for (const f of ranges) geo.addGroup(f.start * 3, f.count * 3, f.handle && traced.has(f.handle) ? 1 : 0);
     const materials = [
-      new THREE.MeshStandardMaterial({ color: BODY, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+      new THREE.MeshStandardMaterial({ color: BODY, roughness: 0.55, metalness: 0.18, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
       new THREE.MeshStandardMaterial({ color: TRACE, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
     ];
     const body = new THREE.Mesh(geo, materials);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { ModelUnavailable } from "./Chat";
 import type { ChatStatus, DesignChatReply, RunView } from "../types";
 
 // Design chat (OD-79): describe a floor plan, or change the one on screen. The model writes a typed
@@ -92,7 +93,11 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
   };
 
   if (status && !status.available) {
-    return <p className="quiet">{status.reason}</p>;
+    return (
+      <section className="chat design-chat" aria-label="Design a floor plan">
+        <ModelUnavailable reason={status.reason} what="The design chat needs a model connection" />
+      </section>
+    );
   }
   if (view?.pipeline === "floor_plan_read") {
     return (

@@ -44,7 +44,7 @@ Not built yet: run planning from chat (plan Phase 6 "Chat with run plans"), a fr
 
 ## Design
 
-Drafting-office palette: vellum `#EEF1F0`, sheet `#FBFCFB`, ink `#1F2B33`, graphite `#66737C`, redline `#C62B35` for flags and review, trace cyan `#147A93` for selection. Type: Barlow Semi Condensed for headings and labels, Barlow for text, bundled locally with `@fontsource` so the console works offline (OD-2).
+Engineering-workbench palette (`redesign.css`, `polish.css`): deep ink `#0F1D26` header and text, one teal accent `#0B7285` for actions, selection and tracing, amber only for "needs review", red only for errors; the drawing stays on white paper so CAD line colours keep their meaning. Type: Inter Variable for headings and text (weight carries the hierarchy, tabular figures for numbers), bundled locally with `@fontsource-variable/inter` (OFL-1.1) so the console works offline (OD-2). It replaces Barlow, whose condensed headings read heavy at small sizes.
 
 ## Tests
 

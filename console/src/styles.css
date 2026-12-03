@@ -11,13 +11,16 @@
   --trace: #147a93;
   --trace-wash: #e2f1f5;
 
-  --display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
-  --body: "Barlow", "Segoe UI", sans-serif;
+  /* Inter Variable (OFL-1.1, bundled locally with @fontsource so the console works offline,
+     OD-2): one screen-first family for headings and text; weight carries the hierarchy. */
+  --display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
 
   --step--1: 0.8125rem;
-  --step-0: 0.9375rem;
-  --step-1: 1.125rem;
-  --step-2: 1.5rem;
+  --step-0: 0.875rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.375rem;
 
   color-scheme: light;
 }
@@ -38,15 +41,17 @@ body {
   color: var(--ink);
   font-family: var(--body);
   font-size: var(--step-0);
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 h1,
 h2 {
   font-family: var(--display);
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-weight: 650;
+  letter-spacing: -0.011em;
   margin: 0;
 }
 
@@ -215,7 +220,7 @@ input {
 .block-index {
   grid-row: span 2;
   font-family: var(--display);
-  font-weight: 700;
+  font-weight: 650;
   font-size: var(--step-1);
   color: var(--graphite);
   align-self: center;
@@ -251,7 +256,7 @@ input {
   border-radius: 0.6rem;
   background: var(--redline);
   color: var(--sheet);
-  font-weight: 700;
+  font-weight: 650;
   text-align: center;
 }
 
@@ -338,10 +343,14 @@ input {
   border-left-color: var(--redline);
 }
 
+/* One line, ellipsised; the full name is in the title tooltip. Breaking at every hyphen made
+   long sample names three lines tall in the narrow runs column. */
 .run-file {
   font-family: var(--display);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .run-meta {
@@ -375,13 +384,23 @@ input {
   min-height: 0;
 }
 
+/* The empty state scrolls inside its own box. Plain `align-items: center` let a card taller
+   than the box overflow upwards over the run bar; auto margins centre it when it fits and
+   pin it to the top (scrollable) when it does not. */
 .workspace-empty {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
+  flex-direction: column;
+  align-items: safe center;
+  justify-content: safe center;
+  padding: 1.5rem;
+  min-height: 0;
+  overflow: auto;
   color: var(--graphite);
   text-align: center;
+}
+
+.workspace-empty > * {
+  margin: auto;
 }
 
 .welcome {
@@ -445,7 +464,7 @@ button.layer[aria-pressed="true"] {
 }
 
 .layer-count {
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .ws-canvas {
@@ -535,7 +554,7 @@ button.layer[aria-pressed="true"] {
 .feature-mark text {
   fill: var(--trace);
   font-family: var(--display);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .feature-mark:hover rect,
@@ -632,7 +651,7 @@ button.layer[aria-pressed="true"] {
 
 .ent.traced text {
   fill: var(--trace);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 /* Title block: the sheet's run record, set like a drawing title block. */
@@ -822,7 +841,7 @@ button.layer[aria-pressed="true"] {
 
 .cite-id {
   font-family: var(--display);
-  font-weight: 700;
+  font-weight: 650;
   color: var(--trace);
   white-space: nowrap;
 }
@@ -863,6 +882,8 @@ button.layer[aria-pressed="true"] {
 
 .facts dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .features,
@@ -1425,7 +1446,7 @@ summary {
   margin: 0.2rem 0 0;
   padding: 0;
   font-size: var(--step--1);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .queue-stopped {
@@ -1472,7 +1493,7 @@ summary {
   padding: 0.5rem 0;
   background: var(--sheet);
   border: 1px solid var(--rule);
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: var(--mono);
   font-size: 0.75rem;
   line-height: 1.5;
 }
@@ -1736,6 +1757,11 @@ circle.env-hit:focus-visible {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-table td {
+  overflow-wrap: break-word;
 }
 
 .env-sobol {
@@ -1864,7 +1890,7 @@ circle.env-hit:focus-visible {
 }
 
 .audit-table td {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .audit-table tr.is-selected td {
@@ -1981,6 +2007,8 @@ circle.env-hit:focus-visible {
   width: 100%;
   border-collapse: collapse;
   margin: 0.75rem 0;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
 }
 
 .room-schedule caption {
@@ -2071,4 +2099,229 @@ circle.env-hit:focus-visible {
 .room-schedule tbody tr.fails td {
   color: var(--redline);
   font-weight: 600;
+}
+
+/* ---------- In-run views: finishing pass ---------- */
+/* Audit trail rows as stacked records. Four columns in the 21rem panel broke words mid-way
+   ("Interpreta / tion"); each record now reads item first, then block, source and reviewer on
+   one quiet line. Table semantics stay in the markup (the header row is visually hidden). */
+.table-scroll {
+  overflow-x: visible;
+}
+.audit-table,
+.audit-table tbody {
+  display: block;
+}
+.audit-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.audit-table tbody tr {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--grid);
+  border-radius: 6px;
+}
+.audit-table tbody tr:hover {
+  background: var(--vellum);
+}
+.audit-table tbody tr.is-selected,
+.audit-table tr.is-selected td {
+  background: var(--trace-wash);
+}
+.audit-table td {
+  display: block;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.audit-table td:nth-child(1) {
+  grid-column: 1 / -1;
+}
+.audit-table td:nth-child(2) {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--grid);
+  color: var(--graphite);
+  white-space: nowrap;
+}
+.audit-table td:nth-child(3) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--graphite);
+  white-space: nowrap;
+}
+.audit-table td:nth-child(3) .audit-on {
+  display: inline;
+}
+.audit-table td:nth-child(4) {
+  justify-self: end;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--graphite);
+}
+.audit-item,
+.audit-item:not(:disabled):hover {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.5rem;
+  box-shadow: none;
+  filter: none;
+  background: transparent;
+}
+.audit-item .audit-label {
+  font-size: var(--step-0);
+  overflow-wrap: anywhere;
+}
+.audit-item:not(:disabled) .audit-label {
+  text-decoration: none;
+}
+.audit-item:not(:disabled):hover .audit-label {
+  text-decoration: underline;
+}
+.audit-item .audit-kind {
+  display: inline;
+}
+.audit-downloads .button-link {
+  font-size: var(--step--1);
+}
+.audit-filters {
+  padding: 0.65rem;
+  border-radius: 8px;
+  background: var(--vellum);
+}
+.audit-filters select,
+.audit-filters input[type="search"] {
+  background-color: var(--sheet);
+}
+
+/* Review queue: each stopped run is one card with its Resume action inside it. */
+.queue {
+  box-shadow: 0 6px 18px rgba(15, 29, 38, 0.06);
+}
+.queue h2 {
+  font-size: var(--step-1);
+}
+.queue h3 {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--graphite);
+}
+.queue-item,
+.queue-item:not(:disabled):hover {
+  box-shadow: none;
+  filter: none;
+  border-radius: 8px;
+}
+.queue-item:not(:disabled):hover {
+  background: var(--vellum);
+}
+.queue-stopped {
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--redline);
+  border-radius: 8px;
+  background: var(--sheet);
+  padding-right: 0.5rem;
+}
+.queue-stopped .queue-item {
+  border: 0;
+  background: transparent;
+}
+.queue-stopped > button.secondary {
+  flex: none;
+  padding: 0.3rem 0.8rem;
+  font-size: var(--step--1);
+}
+
+/* Model not configured (Chat.tsx ModelUnavailable): explained, calm, clearly intentional. */
+.model-off {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.25rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid #f0d3a4;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffaf1 0%, #fdf3e1 100%);
+}
+.model-off-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--amber, #a95a07);
+  color: #fff;
+  font-weight: 650;
+  font-size: 0.85rem;
+}
+.model-off-body {
+  min-width: 0;
+}
+.model-off-body p {
+  margin: 0;
+}
+.model-off-title {
+  font-weight: 650;
+  color: #7a4205;
+  margin-bottom: 0.25rem !important;
+}
+.model-off-reason {
+  font-size: var(--step--1);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.model-off-hint {
+  margin-top: 0.4rem !important;
+  font-size: var(--step--1);
+  color: var(--graphite);
+}
+.model-off code {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  background: rgba(169, 90, 7, 0.1);
+}
+.chat .panel-empty {
+  margin: 0;
+}
+.chat {
+  min-height: 0;
+}
+
+/* Title block overlay: compact, so it reads as a drawing's title block and leaves the sheet
+   visible on laptop screens. */
+.title-block {
+  min-width: 0;
+  width: 19rem;
+}
+.title-block td {
+  padding: 0.15rem 0.4rem 0.2rem;
+  font-size: var(--step--1);
+  line-height: 1.3;
+}
+.title-block td span {
+  font-size: 0.65rem;
+}
+@media (max-width: 44rem) {
+  .title-block {
+    width: 15rem;
+  }
 }

@@ -1,7 +1,4 @@
-import "@fontsource/barlow/400.css";
-import "@fontsource/barlow/600.css";
-import "@fontsource/barlow-semi-condensed/600.css";
-import "@fontsource/barlow-semi-condensed/700.css";
+import "@fontsource-variable/inter/wght.css";
 import "./styles.css";
 import "./redesign.css";
 import "./polish.css";
