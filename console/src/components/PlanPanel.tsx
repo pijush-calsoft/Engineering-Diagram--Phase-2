@@ -188,12 +188,23 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
           </h3>
           {failed.length > 0 ? (
             <ul className="flags">
-              {failed.map((r, i) => (
-                <li key={i} className="flag severity-review">
-                  <span className="flag-code">{r.title}</span>
-                  <span className="flag-message">{r.message}</span>
-                </li>
-              ))}
+              {failed.map((r, i) => {
+                // A failed rule names the room (or other element) it is about: selecting it shows that room on the plan.
+                const room = plan?.rooms.some((x) => x.id === r.element) ? r.element : null;
+                return (
+                  <li key={i}>
+                    <button
+                      className={`flag severity-review ${room && selected === room ? "is-selected" : ""}`}
+                      disabled={!room}
+                      aria-pressed={!!room && selected === room}
+                      onClick={() => room && onSelect(selected === room ? null : room)}
+                    >
+                      <span className="flag-code">{r.title}</span>
+                      <span className="flag-message">{r.message}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="quiet">Every rule passes.</p>
