@@ -64,13 +64,14 @@ export function ReadingReview({ graph, view, selection, onSelect, onReview }: Pr
     else if (v !== r.node.attributes.value) corrections[r.node.id] = v;
   }
   const changed = Object.keys(corrections).length;
+  const builds = !!view.domain_pack; // without a domain pack (an upload) blocks 4 to 8 build nothing
   const ready = reviewer.trim() !== "" && invalid === 0;
 
   return (
     <section className="review reading-review" aria-label="Confirm what was read">
       <h2>Confirm what was read</h2>
       <p>
-        Check each reading against the drawing before the model is built. Correct any that are wrong: the correction is kept
+        Check each reading against the drawing{builds ? " before the model is built" : ""}. Correct any that are wrong: the correction is kept
         with your name, and the drawing itself is not changed.
       </p>
       <dl className="facts">
@@ -147,7 +148,8 @@ export function ReadingReview({ graph, view, selection, onSelect, onReview }: Pr
       {invalid > 0 && <p className="error-text">A value must be a positive number.</p>}
       <div className="review-actions">
         <button disabled={!ready} onClick={() => onReview("approve", reviewer.trim(), changed ? corrections : undefined)}>
-          {changed ? `Apply ${changed} correction${changed > 1 ? "s" : ""} and build the model` : "Confirm and build the model"}
+          {(changed ? `Apply ${changed} correction${changed > 1 ? "s" : ""}` : "Confirm the readings") +
+            (builds ? " and build the model" : "")}
         </button>
         <button className="secondary" disabled={!reviewer.trim()} onClick={() => onReview("reject", reviewer.trim())}>
           Reject run
