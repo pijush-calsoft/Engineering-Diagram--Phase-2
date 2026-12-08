@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Box, formatValue, zoneOf } from "../geometry";
 import type { DesignGraph, DesignNode, Flag, Geometry, RunView, SimilarParts } from "../types";
 import { ReadingReview } from "./ReadingReview";
@@ -51,6 +51,9 @@ export function Inspector({ geometry, graph, similar, settled, flags, box, view,
   const stop = view?.status.results.at(-1);
   const readingStop =
     awaiting && stop?.block === "b2_interpretation" && stop.flags.some((f) => f.code === "READING_REVIEW");
+  // A new stop (or another run's) starts with an empty name, so one person's decision is not carried into the next.
+  const stopKey = awaiting ? `${view.status.run_id}:${stop?.block}` : undefined;
+  useEffect(() => setReviewer(""), [stopKey]);
 
   return (
     <aside className="inspector" aria-label="What the platform read">

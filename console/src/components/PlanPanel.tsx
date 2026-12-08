@@ -95,7 +95,7 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
   const q = design?.metrics?.quantities as Quantities | undefined;
   const last = results.at(-1);
   // Each stop is decided by its own role (an architect reads, an engineer signs): start each one empty.
-  const stopKey = state === "awaiting_review" ? last?.block : undefined;
+  const stopKey = state === "awaiting_review" ? `${runId}:${last?.block}` : undefined;
   useEffect(() => setReviewer(""), [stopKey]);
   const waiting = state === "awaiting_review" && !view?.running;
   const stopFlags: Flag[] = (last?.flags ?? []).filter((f) => f.severity !== "info");
