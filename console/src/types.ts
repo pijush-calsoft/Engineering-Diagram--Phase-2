@@ -75,6 +75,7 @@ export type RunView = {
     next: string[];
     results: BlockResultRecord[];
     error: string | null;
+    reviews?: { block: string; decision: string; reviewer: string; at: string }[];
   };
   running: boolean;
   upload: { file_id: string; dataset_id: string; commit: string; kind: string; filename: string } | null;

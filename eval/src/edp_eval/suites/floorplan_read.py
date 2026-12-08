@@ -6,6 +6,8 @@ Reads each ``fp-*.dxf`` with ``edp_floorplan.read`` and compares the plan with i
 - rooms matched by level and name: recall, precision, area error (m², absolute), type agreement;
 - doors: the pairs of rooms each door joins (and the entrance's room), recall and precision;
 - windows: count per room;
+- walls: total length per level, exterior and interior separately (mm, absolute), and openings that lie
+  wholly on the wall they are placed on;
 - a drawing that fails to read counts as missing everything.
 
 Neither the plan nor the deck sets reading targets for floor plans; the results are measured, not judged
@@ -16,6 +18,7 @@ Usage: ``uv run python -m edp_eval.suites.floorplan_read --golden eval/golden/da
 
 import argparse
 import json
+import math
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -44,6 +47,23 @@ def _windows(plan: dict[str, Any]) -> Counter[str]:
     )
 
 
+def _wall_lengths(plan: dict[str, Any]) -> dict[tuple[int, bool], float]:
+    out: dict[tuple[int, bool], float] = {}
+    for w in plan["walls"]:
+        k = (w["level"], bool(w["exterior"]))
+        out[k] = out.get(k, 0.0) + math.dist(w["start"], w["end"])
+    return out
+
+
+def _openings_off_wall(plan: dict[str, Any]) -> int:
+    length = {w["id"]: math.dist(w["start"], w["end"]) for w in plan["walls"]}
+    return sum(
+        1
+        for o in plan["openings"]
+        if o["offset"] - o["width"] / 2 < -1 or o["offset"] + o["width"] / 2 > length[o["wall"]] + 1
+    )
+
+
 def score(truth: dict[str, Any], got: dict[str, Any] | None) -> dict[str, Any]:
     t_rooms = {(r["level"], r["name"]): r for r in truth["rooms"]}
     if got is None:
@@ -53,6 +73,8 @@ def score(truth: dict[str, Any], got: dict[str, Any] | None) -> dict[str, Any]:
     errors = [abs(g_rooms[k]["area_m2"] - t_rooms[k]["area_m2"]) for k in matched]
     t_doors, g_doors = _doors(truth), _doors(got)
     t_win, g_win = _windows(truth), _windows(got)
+    t_len, g_len = _wall_lengths(truth), _wall_lengths(got)
+    wall_errors = [abs(g_len.get(k, 0.0) - t_len.get(k, 0.0)) for k in set(t_len) | set(g_len)]
     return {
         "read": True,
         "footprint_ok": all(
@@ -70,6 +92,8 @@ def score(truth: dict[str, Any], got: dict[str, Any] | None) -> dict[str, Any]:
         "windows_truth": sum(t_win.values()),
         "windows_found": sum(g_win.values()),
         "windows_matched": sum((t_win & g_win).values()),
+        "wall_length_error_mm": round(max(wall_errors, default=0.0), 1),
+        "openings_off_wall": _openings_off_wall(got),
     }
 
 
@@ -114,6 +138,11 @@ def summarise(per: dict[str, Any]) -> dict[str, Any]:
             "door_precision": ratio("doors_matched", "doors_found"),
             "window_recall": ratio("windows_matched", "windows_truth"),
             "window_precision": ratio("windows_matched", "windows_found"),
+            "wall_length_ok": sum(1 for r in rows if r.get("wall_length_error_mm", 1e9) <= 5),
+            "wall_length_error_max_mm": max(
+                (r["wall_length_error_mm"] for r in rows if "wall_length_error_mm" in r), default=None
+            ),
+            "openings_off_wall": sum(r.get("openings_off_wall", 0) for r in rows),
         }
 
     return {"all": by(None), **{f"style_{s}": by(s) for s in ("A", "B", "C")}}

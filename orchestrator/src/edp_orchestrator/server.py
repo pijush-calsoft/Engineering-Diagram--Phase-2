@@ -78,6 +78,19 @@ from edp_orchestrator.stubs import stub_blocks
 log = logging.getLogger(__name__)
 
 CONSOLE_DIST = Path(__file__).resolve().parents[3] / "console" / "dist"
+
+
+class ConsoleFiles(StaticFiles):
+    """The built console. Its page is checked with the server on every load, so a rebuilt console is seen
+    at once; the hashed scripts and styles it names can be cached."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 POLL_SECONDS = 0.2
 SAMPLE_SUFFIXES = {".dxf", ".dwg", ".pdf", ".step", ".stp", ".igs", ".iges", ".stl"}
 SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007)
@@ -1198,7 +1211,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
     def design(run_id: str) -> list[DesignInfo]:
         """The design-chat turns that led to a floor-plan run, oldest first."""
         if run_id not in console.designs:
-            raise HTTPException(status_code=404, detail=f"run {run_id} is not a floor plan")
+            raise HTTPException(status_code=404, detail=f"run {run_id} was not designed through the chat")
         return console.design_history(run_id)
 
     @app.get("/api/runs/{run_id}/plan.dxf")
@@ -1239,7 +1252,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if CONSOLE_DIST.is_dir():
-        app.mount("/", StaticFiles(directory=CONSOLE_DIST, html=True), name="console")
+        app.mount("/", ConsoleFiles(directory=CONSOLE_DIST, html=True), name="console")
     return app
 
 

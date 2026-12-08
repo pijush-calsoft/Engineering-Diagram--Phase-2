@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FloorPlan, PlanOpening, PlanWall, Point } from "../types";
 
 // Floor-plan sheet (OD-79): the plan the layout made, one level at a time, drawn from the floor_plan
@@ -89,6 +89,11 @@ export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
     return m;
   }, [plan]);
   const roomById = useMemo(() => new Map(plan.rooms.map((r) => [r.id, r])), [plan]);
+  // A room selected elsewhere (room schedule, audit trail) may be on another level: show its level.
+  useEffect(() => {
+    const room = selected ? roomById.get(selected) : undefined;
+    if (room) setLevel(room.level);
+  }, [selected, roomById]);
   const margin = 1600;
   const text = Math.max(W, D) / 55;
 

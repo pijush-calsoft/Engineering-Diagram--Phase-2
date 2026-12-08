@@ -267,3 +267,17 @@ def test_a_torn_line_in_the_run_list_is_skipped_and_logged(tmp_path, monkeypatch
     again = Console(tmp_path / "data", golden)
     assert again.skipped_records == [2]
     assert set(again.uploads) == {first, second}
+
+
+def test_the_console_page_is_revalidated_and_its_assets_can_be_cached(tmp_path, monkeypatch):
+    # A rebuilt console must be seen on the next load: the page names the new hashed bundle.
+    import edp_orchestrator.server as server
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text('<script src="/assets/index-1.js"></script>', encoding="utf-8")
+    (dist / "assets" / "index-1.js").write_text("// built", encoding="utf-8")
+    monkeypatch.setattr(server, "CONSOLE_DIST", dist)
+    c = TestClient(create_app(Console(tmp_path / "data", tmp_path / "golden")))
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in c.get("/assets/index-1.js").headers

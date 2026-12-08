@@ -57,6 +57,14 @@ function fmt(v: number | null, unit: string | null): string {
   return unit === "m2" ? `${n} m²` : unit ? `${n} ${unit}` : n;
 }
 
+// "Stair (level 1): stair panels are not checked" (edp_floorplan.structure) -> "Stair (Level 1): stair panels".
+function skippedText(note: string, plan: FloorPlan): string {
+  const m = /^(.+) \(level (\d+)\): (.+) panels are not checked$/.exec(note);
+  if (!m) return note;
+  const level = plan.levels.find((l) => l.index === Number(m[2]))?.name ?? `level ${m[2]}`;
+  return `${m[1]} (${level}): ${m[3]} panels`;
+}
+
 export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: Props) {
   const [reviewer, setReviewer] = useState("");
   const [checks, setChecks] = useState<PlanChecks | null>(null);
@@ -86,11 +94,15 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
   const design = results.find((r) => r.block === "fp_design" || r.block === "fp_read");
   const q = design?.metrics?.quantities as Quantities | undefined;
   const last = results.at(-1);
+  // Each stop is decided by its own role (an architect reads, an engineer signs): start each one empty.
+  const stopKey = state === "awaiting_review" ? last?.block : undefined;
+  useEffect(() => setReviewer(""), [stopKey]);
   const waiting = state === "awaiting_review" && !view?.running;
   const stopFlags: Flag[] = (last?.flags ?? []).filter((f) => f.severity !== "info");
   const signOff = stopFlags.some((f) => f.code === "SIGN_OFF_REQUIRED");
   const notes = results.flatMap((r) => r.flags).filter((f) => f.severity === "info");
   const failed = checks?.results.filter((r) => !r.passed) ?? [];
+  const report = results.find((r) => r.block === "fp_report")?.metrics as { claims?: number; traced?: number } | undefined;
 
   if (!plan) {
     return <p className="quiet">{view?.running ? "Laying out the plan…" : "The plan appears here once it is laid out."}</p>;
@@ -161,6 +173,11 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
               </a>
             </p>
           )}
+          {typeof report?.claims === "number" && (
+            <p className="quiet">
+              {report.traced ?? 0} of {report.claims} figures traced to the run's results by the fact checker.
+            </p>
+          )}
         </div>
       )}
 
@@ -208,6 +225,15 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
               </tr>
             ))}
           </tbody>
+          {slabs.skipped.length > 0 && (
+            <tfoot>
+              <tr>
+                <td colSpan={4} className="quiet">
+                  Not checked: {slabs.skipped.map((note) => skippedText(note, plan)).join("; ")}
+                </td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       )}
 

@@ -132,6 +132,15 @@ def test_synthetic_set_reads_completely(tmp_path):
     assert summary["area_error_max_m2"] <= 0.1
 
 
+def test_wall_lengths_and_openings_match_the_drawing(tmp_path):
+    # Seed 2026 holds a window wider than the reading's merge gap (fp-a-000) and inner walls whose outline
+    # runs into the outer wall: neither may split, stretch or add a wall.
+    write_floorplan_set(tmp_path, 12, seed=2026, uri_prefix="s3://test")
+    summary = read_suite(tmp_path)["summary"]["all"]
+    assert summary["wall_length_ok"] == 12, summary["wall_length_error_max_mm"]
+    assert summary["openings_off_wall"] == 0
+
+
 class MemoryStore:
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}

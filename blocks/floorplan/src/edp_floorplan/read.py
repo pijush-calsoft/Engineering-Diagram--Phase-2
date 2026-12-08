@@ -229,6 +229,42 @@ def _rect_piece(e: Ent, tmin: float, tmax: float) -> Piece | None:
     return None
 
 
+def _box(p: Piece) -> tuple[float, float, float, float]:
+    return (
+        (p.lo, p.c - p.t / 2, p.hi, p.c + p.t / 2)
+        if p.axis == "h"
+        else (p.c - p.t / 2, p.lo, p.c + p.t / 2, p.hi)
+    )
+
+
+def _drop_inside(pieces: list[Piece]) -> list[Piece]:
+    """Drop a piece that lies wholly inside another: where an inner wall meets an outer one, some drawings
+    carry the inner wall's outline into the outer wall, which would read as a short wall of its own. Its
+    entities stay traceable on the wall that holds it."""
+    out: list[Piece] = []
+    boxes = [_box(p) for p in pieces]
+    for i, p in enumerate(pieces):
+        a = boxes[i]
+        holder = next(
+            (
+                q
+                for j, q in enumerate(pieces)
+                if j != i
+                and boxes[j][0] - 1 <= a[0]
+                and boxes[j][1] - 1 <= a[1]
+                and a[2] <= boxes[j][2] + 1
+                and a[3] <= boxes[j][3] + 1
+                and (boxes[j] != a or j < i)
+            ),
+            None,
+        )
+        if holder is None:
+            out.append(p)
+        else:
+            holder.handles += [h for h in p.handles if h not in holder.handles]
+    return out
+
+
 def _line_pieces(lines: list[Ent], tmin: float, tmax: float) -> list[Piece]:
     """Pair parallel wall lines into wall pieces: each line once, the longest shared stretch first."""
     segs = []
@@ -681,6 +717,7 @@ class _Reader:
                 for a, b in zip(e.pts, e.pts[1:], strict=False):
                     lines.append(Ent("line", "wall", e.layer, e.handle, [a, b]))
         pieces += _line_pieces(lines, self.tmin, self.tmax)
+        pieces = _drop_inside(pieces)
         if skipped:
             self.flag(
                 "WALL_NOT_READ",
@@ -923,7 +960,12 @@ class _Reader:
             held: list[Gap] = []
             for p in group[1:]:
                 between = [gp for gp in mine if cur.hi - 1 <= (gp.lo + gp.hi) / 2 <= p.lo + 1]
-                if 1 < p.lo - cur.hi <= self.merge_gap and between:
+                # Openings that fill the whole gap show the wall goes on, however wide the gap (a wide
+                # window); merge_gap only limits gaps the openings do not fill.
+                filled = bool(between) and (
+                    min(gp.lo for gp in between) <= cur.hi + 1 and max(gp.hi for gp in between) >= p.lo - 1
+                )
+                if 1 < p.lo - cur.hi and between and (p.lo - cur.hi <= self.merge_gap or filled):
                     cur.hi = max(cur.hi, p.hi)
                     cur.handles += p.handles
                     held += between

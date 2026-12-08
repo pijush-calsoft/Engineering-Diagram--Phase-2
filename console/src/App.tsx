@@ -195,8 +195,16 @@ export function App() {
     );
     setStates((prev) => ({ ...prev, ...stored }));
     const last = v.status.results.at(-1);
-    if (v.status.state === "awaiting_review" && last?.block === "b2_interpretation" && last.flags.some((f) => f.code === "READING_REVIEW"))
-      setTab("read"); // the reading review is in Read from the drawing
+    // At a review stop, show the tab that holds the decision, once per stop.
+    if (v.status.state === "awaiting_review" && last && !loaded.current.has(`stop:${last.block}`)) {
+      if (v.pipeline?.startsWith("floor_plan")) {
+        loaded.current.add(`stop:${last.block}`);
+        setTab("plan"); // floor-plan stops are decided in the Plan panel
+      } else if (last.block === "b2_interpretation" && last.flags.some((f) => f.code === "READING_REVIEW")) {
+        loaded.current.add(`stop:${last.block}`);
+        setTab("read"); // the reading review is in Read from the drawing
+      }
+    }
     if (v.upload?.kind === "image" && !loaded.current.has("scan")) {
       loaded.current.add("scan");
       const url = api.sourceUrl(id);
@@ -340,8 +348,13 @@ export function App() {
     (key: string, handles: Set<string>) => {
       setSurface("drawing");
       cite(key, handles);
+      // A floor plan is drawn from what was read, not from the DXF: select the room the record came from.
+      if (plan) {
+        const room = plan.rooms.find((r) => r.sources.some((s) => s.handle && handles.has(s.handle)));
+        setPlanRoom(room?.id ?? null);
+      }
     },
-    [cite],
+    [cite, plan],
   );
 
   // Continue a run that stopped mid-block from its last checkpoint (POST /api/runs/{id}/resume).
@@ -412,7 +425,9 @@ export function App() {
   const shownTab = isPlan
     ? (planTabs as readonly string[]).includes(tab)
       ? tab
-      : "design"
+      : pipeline === "floor_plan_read"
+        ? "plan" // a plan read from a drawing is changed by changing the drawing, not by chat
+        : "design"
     : (drawingTabs as readonly string[]).includes(tab)
       ? tab
       : "read";
@@ -525,6 +540,11 @@ export function App() {
 
   const nonInfoFlags = flags.filter((f) => f.severity !== "info").length;
   const infoFlags = flags.length - nonInfoFlags;
+  // Flags of a block a person has already decided are no longer "to review".
+  const decided = new Set((view?.status.reviews ?? []).map((r) => r.block));
+  const openFlags = (view?.status.results ?? [])
+    .filter((r) => !decided.has(r.block))
+    .reduce((n, r) => n + r.flags.filter((f) => f.severity !== "info").length, 0);
   const stateKey = view ? (view.running ? "running" : view.status.state) : runId ? "unknown" : "";
   const onDrop = (ev: React.DragEvent) => {
     ev.preventDefault();
@@ -675,7 +695,11 @@ export function App() {
               view?.upload?.kind && <span className="kind-badge">{view.upload.kind.toUpperCase()}</span>
             )}
             <span className={`status-chip status-${stateKey}`}>{runState}</span>
-            {nonInfoFlags > 0 && <span className="chip chip-warn">{nonInfoFlags} to review</span>}
+            {openFlags > 0 ? (
+              <span className="chip chip-warn">{openFlags} to review</span>
+            ) : (
+              nonInfoFlags > 0 && <span className="chip">{nonInfoFlags} reviewed</span>
+            )}
             {infoFlags > 0 && <span className="chip">{infoFlags} notes</span>}
             {runs.find((r) => r.run_id === runId)?.data_class === "client" && (
               <span className="chip chip-danger">Client data</span>

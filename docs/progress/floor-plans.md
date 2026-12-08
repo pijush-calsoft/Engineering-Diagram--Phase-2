@@ -103,6 +103,30 @@ window across a partition, the stair only as UP / DN.
 | Independent review | Duplicate and two-line names, notes on text layers, scale notes in a plan, split shares, corner-touching outlines, several stair marks: fixed, each with a test |
 | Regression | `test_reads_an_office_style_drawing` rebuilds this drawing style in code; both synthetic sets still 1.0 on rooms, doors and windows |
 
+### Whole-app check on a two-storey plan (2026-12-08)
+
+`fp-a-000.dxf` (two storeys, 11 rooms, stairs) taken through every console feature: read, rules, slab check,
+report, audit trail, 3D model, upload, reject, review queue, sign-off and the signed copy. Ask and the design
+chat were checked only for their "needs a model key" answers (no key in this clone).
+
+| Found | Fixed |
+|---|---|
+| A window wider than `merge_gap_mm` (3.8 m against 3 m) split its wall in two, each 150 mm short, and the window ran past the end of the wall it was placed on (ground floor outside walls 46.5 m against 46.8 m) | Pieces are joined across a gap the openings fill, whatever its width (`read.py` `join`) |
+| Where an inner wall meets an outer one, the inner wall's outline inside the outer wall was read as a short wall of its own, counted as outside | A piece wholly inside another is dropped; its handles stay on the wall that holds it (`_drop_inside`) |
+| The reader suite did not measure walls | `floorplan_read` reports wall length per level, outside and inside (`wall_length_ok`, `wall_length_error_max_mm`) and openings past their wall (`openings_off_wall`); 102 synthetic drawings: lengths within 5 mm on 99 (28 before the fixes, worst 900 mm), 150 mm on 3 (a short piece in an opening's gap, not fixed), no opening past its wall (23 before) |
+| Report: "Not checked: Stair" twice, with no level | Each skipped panel names its level |
+| Console: audit-trail records did not select their room; a room on another level was not shown | The record's room is selected and its level shown |
+| Console: a reading stop opened on the design chat, which cannot change a read plan | Floor-plan stops open the Plan tab; a read plan opens on Plan |
+| Console: the plan panel did not show the fact-check count or the skipped slab panels | Both shown |
+| Console: "N to review" stayed after the stops were decided; "Hole axes 0" on a floor-plan model | Decided flags show as "N reviewed"; the button is hidden |
+| Console: the reviewer typed at the reading stop was kept for the sign-off | The field starts empty at each stop |
+| The console page was served without `Cache-Control`, so a browser kept an old console after a rebuild | The page is served with `no-cache` (`ConsoleFiles`); hashed assets unchanged |
+
+Unchanged and working: rooms and areas as drawn (11 of 11), 17 openings, 50 rules pass, 9 slab panels in
+CalculiX (smallest margin 10.4; stairs not checked, by setting), 56 of 56 figures traced, PDF, DOCX and DXF,
+lineage (203 records) and OpenLineage, sign-off locks a copy that checks intact and refuses a second sign-off,
+upload of the plan's DXF reads the same plan, a non-DXF is refused (415), reject empties the review queue.
+
 ### Pending
 
 - PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).

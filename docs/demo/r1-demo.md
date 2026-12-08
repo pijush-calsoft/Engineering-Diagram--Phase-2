@@ -58,7 +58,7 @@ The console runs **one run at a time**. A run started while another is working w
 Floor plans are not in the deck (OD-79). Show them as a second domain pack on the same core: the same review stops, fact check, sign-off and audit trail as the plate.
 
 1. **Upload a floor plan**: `eval/golden/data/floorplans/fp-b-001.dxf` (or any floor-plan DXF). About 5 s to the first stop.
-2. **Read the plan** stops for review with `HEIGHTS_ASSUMED`: 25 walls, 15 openings, 8 rooms, 100 m² gross, 84.4 m² net, read from the drawing. The plan sheet and **3D model** show what was read. Approve.
+2. **Read the plan** stops for review with `HEIGHTS_ASSUMED`: 23 walls, 15 openings, 8 rooms, 100 m² gross, 84.4 m² net, read from the drawing. The plan sheet and **3D model** show what was read. Approve.
 3. **Room and layout rules**: 39 pass, 1 fails, "Bathroom: 1.20 m wide, below the 1.5 m minimum", traced to the room's label on the drawing. The rules are illustrative, not a building code (OD-80). Approve.
 4. **Slab check**: 8 panels, one per room, in CalculiX (about 10 s); smallest margin about 25 under the illustrative loads (OD-81).
 5. **Floor-plan report**: 51 of 51 figures traced; PDF and DOCX; sign off as in Act 2.
