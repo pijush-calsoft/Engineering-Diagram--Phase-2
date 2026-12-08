@@ -229,6 +229,32 @@ def _rect_piece(e: Ent, tmin: float, tmax: float) -> Piece | None:
     return None
 
 
+def _turned(p: Piece) -> Piece:
+    """The same rectangle read along the other axis."""
+    return Piece(
+        "v" if p.axis == "h" else "h", (p.lo + p.hi) / 2, p.c - p.t / 2, p.c + p.t / 2, p.hi - p.lo, p.handles
+    )
+
+
+def _turn_short_pieces(pieces: list[Piece], tmin: float, tmax: float) -> list[Piece]:
+    """A rectangle whose two sides could both be a wall's thickness (a short stretch of wall between a
+    door and a window) is read along its short side. When read the other way it lines up with a wall of
+    that thickness, and the way it was read lines up with none, it is a stretch of that wall: turn it."""
+
+    def in_line(q: Piece, others: list[Piece]) -> bool:
+        return any(o.axis == q.axis and abs(o.c - q.c) <= 1 and abs(o.t - q.t) <= 1 for o in others)
+
+    out: list[Piece] = []
+    for i, p in enumerate(pieces):
+        others = pieces[:i] + pieces[i + 1 :]
+        alt = _turned(p)
+        if tmin <= alt.t <= tmax and in_line(alt, others) and not in_line(p, others):
+            out.append(alt)
+        else:
+            out.append(p)
+    return out
+
+
 def _box(p: Piece) -> tuple[float, float, float, float]:
     return (
         (p.lo, p.c - p.t / 2, p.hi, p.c + p.t / 2)
@@ -717,7 +743,7 @@ class _Reader:
                 for a, b in zip(e.pts, e.pts[1:], strict=False):
                     lines.append(Ent("line", "wall", e.layer, e.handle, [a, b]))
         pieces += _line_pieces(lines, self.tmin, self.tmax)
-        pieces = _drop_inside(pieces)
+        pieces = _drop_inside(_turn_short_pieces(pieces, self.tmin, self.tmax))
         if skipped:
             self.flag(
                 "WALL_NOT_READ",

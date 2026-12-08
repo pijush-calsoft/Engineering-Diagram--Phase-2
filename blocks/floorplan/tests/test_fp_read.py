@@ -10,7 +10,7 @@ from edp_eval.suites.floorplan_read import run as read_suite
 from edp_eval.synth.floorplans import plain_dxf, write_floorplan_set
 from edp_floorplan import FloorPlanRead, layout, load_layout, write_dxf
 from edp_floorplan.pack import load_json
-from edp_floorplan.read import ReadError, read_dxf, room_type
+from edp_floorplan.read import Piece, ReadError, _turn_short_pieces, read_dxf, room_type
 
 SRC = SourceLocator(file_id="brief", version="v", confidence=1.0)
 HOUSE = {
@@ -380,3 +380,14 @@ def test_outline_keeps_cells_that_touch_at_a_corner():
         / 2
     )
     assert area == pytest.approx(7.0)
+
+
+def test_a_short_stretch_of_wall_between_openings_is_read_along_its_wall():
+    # Outer wall 300 thick along y = 150; between a door and a window a 150 x 300 block of it, which read
+    # along its short side would be a 150-thick wall across the outer one.
+    wall = Piece("h", 150.0, 0.0, 450.0, 300.0, ["a"])
+    block = Piece("v", 1525.0, 0.0, 300.0, 150.0, ["b"])
+    inner = Piece("v", 3000.0, 300.0, 4000.0, 150.0, ["c"])  # a real 150 wall: no 300 wall in its line
+    out = _turn_short_pieces([wall, block, inner], 60.0, 600.0)
+    assert out[1] == Piece("h", 150.0, 1450.0, 1600.0, 300.0, ["b"])
+    assert out[0] is wall and out[2] is inner
