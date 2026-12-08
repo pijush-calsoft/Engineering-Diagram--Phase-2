@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { type Box, formatValue, zoneOf } from "../geometry";
 import type { DesignGraph, DesignNode, Flag, Geometry, RunView, SimilarParts } from "../types";
+import { ReadingReview } from "./ReadingReview";
 
 const ASSOCIATION_TEXT: Record<string, string> = {
   by_value: "matched to a dimension by value",
   geometry_only: "from geometry, no dimension",
+  reviewed: "corrected at the reading review",
 };
 
 const FEATURE_NAME: Record<string, string> = { hole: "Hole", slot: "Slot", bend: "Bend" };
@@ -21,7 +23,7 @@ type Props = {
   view: RunView | null;
   selection: Selection;
   onSelect: (s: Selection) => void;
-  onReview: (decision: "approve" | "reject", reviewer: string) => void;
+  onReview: (decision: "approve" | "reject", reviewer: string, corrections?: Record<string, number>) => void;
 };
 
 function handlesOf(node: DesignNode): Set<string> {
@@ -46,10 +48,16 @@ export function Inspector({ geometry, graph, similar, settled, flags, box, view,
   const toggle = (key: string, handles: Set<string>) =>
     onSelect(selection?.key === key ? null : { key, handles });
   const awaiting = view?.status.state === "awaiting_review" && !view.running;
+  const stop = view?.status.results.at(-1);
+  const readingStop =
+    awaiting && stop?.block === "b2_interpretation" && stop.flags.some((f) => f.code === "READING_REVIEW");
 
   return (
     <aside className="inspector" aria-label="What the platform read">
-      {awaiting && (
+      {readingStop && graph && view && (
+        <ReadingReview graph={graph} view={view} selection={selection} onSelect={onSelect} onReview={onReview} />
+      )}
+      {awaiting && !readingStop && (
         <section className="review">
           <h2>This run is waiting for your review</h2>
           <p>A block flagged something it could not settle. Check the flags below, then decide.</p>

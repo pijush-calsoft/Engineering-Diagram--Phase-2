@@ -80,3 +80,69 @@ def test_overrides_accept_only_known_positive_sizes():
     for bad in ({"length": 300}, {"thickness": 0}, {"thickness": "25"}, {"thickness": True}, [25]):
         with pytest.raises(OverrideError):
             parse_overrides(bad)
+
+
+def _graph():
+    from edp_contracts import SourceLocator
+    from edp_contracts.artifacts.design_graph import DesignEdge, DesignGraph, DesignNode
+
+    loc = SourceLocator(file_id="f", version="v", handle="A1", confidence=0.7)
+    return DesignGraph(
+        nodes=[
+            DesignNode(id="hole1", kind="feature", feature_type="hole"),
+            DesignNode(
+                id="hole1.diameter",
+                kind="parameter",
+                attributes={
+                    "name": "diameter",
+                    "value": 1.0,
+                    "unit": "in",
+                    "value_mm": 25.4,
+                    "association": "geometry_only",
+                    "confidence": 0.7,
+                },
+                sources=[loc],
+            ),
+            DesignNode(
+                id="dim.9E", kind="parameter", attributes={"value": 15.0, "association": "part_level"}
+            ),
+        ],
+        edges=[DesignEdge(source="hole1", target="hole1.diameter", relation="has_parameter")],
+    )
+
+
+def test_corrections_are_checked_and_keep_what_was_read():
+    import pytest as _pt
+
+    from edp_kit import (
+        CorrectionError,
+        apply_corrections,
+        confidence_by_feature,
+        corrected,
+        parse_corrections,
+    )
+
+    g = _graph()
+    assert parse_corrections(g, None) == {}
+    assert parse_corrections(g, {"hole1.diameter": 1.0}) == {}  # unchanged: nothing to correct
+    for bad in (
+        {"hole1": 2.0},
+        {"nope": 2.0},
+        {"hole1.diameter": -1},
+        {"hole1.diameter": True},
+        {"hole1.diameter": float("nan")},
+        ["x"],
+    ):
+        with _pt.raises(CorrectionError):
+            parse_corrections(g, bad)
+    out = apply_corrections(g, parse_corrections(g, {"hole1.diameter": 1.25}), "design lead", "t0")
+    a = next(n for n in out.nodes if n.id == "hole1.diameter").attributes
+    assert (a["value"], a["value_mm"]) == (1.25, pytest.approx(31.75))  # inches stay inches
+    assert (a["corrected_from"], a["corrected_from_mm"], a["corrected_by"]) == (1.0, 25.4, "design lead")
+    assert a["association"] == "reviewed" and a["confidence"] == 1.0
+    assert next(n for n in g.nodes if n.id == "hole1.diameter").attributes["value"] == 1.0  # copy
+    assert corrected(out) == ["hole1.diameter"] and corrected(g) == []
+    assert confidence_by_feature(g) == {
+        "hole1": {"readings": 1, "min": 0.7, "mean": 0.7},
+        "part": {"readings": 1, "min": 1.0, "mean": 1.0},
+    }

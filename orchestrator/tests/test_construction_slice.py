@@ -166,3 +166,64 @@ def test_console_shows_model_and_report_and_reruns_with_a_changed_thickness(tmp_
     assert "must be revised" in flags_text
     runs = {r["run_id"]: r for r in c.get("/api/runs").json()}
     assert runs[second]["parent"] == first and runs[first]["overrides"] == {}
+
+
+def test_reading_review_corrects_a_value_before_the_model_and_a_rerun_keeps_it(tmp_path):
+    # Deck SD-2 (slide 70): a person confirms the readings first; a correction "adds a line to the
+    # spec" and the source drawing is never changed (edp_kit.readings).
+    from fastapi.testclient import TestClient
+
+    from edp_orchestrator.server import Console, create_app
+
+    console = Console(tmp_path / "data")
+    c = TestClient(create_app(console))
+    upload = {"file": ("bp.dxf", small_base_plate_dxf())}
+    params = {"domain_pack": "construction", "review_readings": "true"}
+    first = c.post("/api/runs", params=params, files=upload).json()["run_id"]
+    view = wait_for(c, first)
+    stop = view["status"]["results"][-1]
+    assert view["status"]["state"] == "awaiting_review" and stop["block"] == "b2_interpretation"
+    assert "READING_REVIEW" in {f["code"] for f in stop["flags"]}
+    assert "confidence" in next(iter(stop["metrics"].values()))
+    graph_uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "design_graph")
+    graph = c.get("/api/artifact", params={"uri": graph_uri}).json()
+    hole = next(n["id"] for n in graph["nodes"] if n["id"].endswith(".diameter"))
+
+    def review(body: dict) -> int:
+        return c.post(f"/api/runs/{first}/review", json={"reviewer": "design lead", **body}).status_code
+
+    assert review({"decision": "approve", "corrections": {"hole1": 24}}) == 422  # a feature, not a value
+    assert review({"decision": "approve", "corrections": {hole: -1}}) == 422
+    assert review({"decision": "approve", "block": "b2_interpretation", "corrections": {hole: 24}}) == 200
+    view = past_block7(c, first, wait_for(c, first))
+    assert view["status"]["results"][-1]["block"] == "b8_report"
+    assert view["status"]["state"] == "awaiting_review"  # report written, fact check passed
+    entry = next(r for r in view["status"]["reviews"] if r["block"] == "b2_interpretation")
+    assert entry["corrections"] == [{"id": hole, "from": 22.0, "to": 24.0, "unit": "mm"}]
+
+    kinds: dict[str, list[str]] = {}
+    for a in view["artifacts"]:
+        kinds.setdefault(a["kind"], []).append(a["uri"])
+    read, reviewed = (c.get("/api/artifact", params={"uri": u}).json() for u in kinds["design_graph"])
+    assert next(n for n in read["nodes"] if n["id"] == hole)["attributes"]["value"] == 22.0  # kept as read
+    assert next(n for n in reviewed["nodes"] if n["id"] == hole)["attributes"]["corrected_from"] == 22.0
+    script = c.get("/api/artifact", params={"uri": kinds["cad_script"][0]}).json()
+    diameters = {p["value"] for p in script["parameters"] if p["name"].endswith("diameter")}
+    assert 24.0 in diameters  # block 4 built the model from the reviewed graph
+    report = Report.model_validate(c.get("/api/artifact", params={"uri": kinds["report"][0]}).json())
+    inputs = next(s.text for s in report.sections if s.key == "inputs")
+    assert f"Corrected at the reading review: {hole} read as 22 mm, set to 24 mm by design lead." in inputs
+    feature = hole.split(".")[0]
+    others = sorted(n["id"].split(".")[0] for n in graph["nodes"] if n["id"].endswith(".diameter"))
+    others.remove(feature)
+    # One corrected hole no longer shares the others' diameter: the text says each.
+    assert f"{feature}, diameter 24 mm; {', '.join(others)}, diameter 22 mm." in inputs
+    assert "corrected by a person" in next(s.text for s in report.sections if s.key == "flags")
+
+    second = c.post(f"/api/runs/{first}/rerun", json={"overrides": {"thickness": 30}}).json()["run_id"]
+    view = wait_for(c, second)
+    b2 = next(r for r in view["status"]["results"] if r["block"] == "b2_interpretation")
+    assert b2["status"] == "ok" and "READING_CORRECTED" in {f["code"] for f in b2["flags"]}
+    uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "cad_script")
+    script = c.get("/api/artifact", params={"uri": uri}).json()
+    assert 24.0 in {p["value"] for p in script["parameters"] if p["name"].endswith("diameter")}

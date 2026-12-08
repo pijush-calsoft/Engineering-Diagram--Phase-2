@@ -28,7 +28,7 @@
 
 import operator
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
@@ -125,12 +125,20 @@ class Orchestrator:
         decision: Literal["approve", "reject"],
         reviewer: str,
         block: str | None = None,
+        replace: Callable[[str, list[dict[str, Any]]], tuple[list[dict[str, Any]], dict[str, Any]]]
+        | None = None,
     ) -> RunStatus:
         """Record a decision for the current review stop and continue (or end) the run.
 
         ``block`` names the block the reviewer saw stop. When given, a decision made for an
         earlier stop (a second click, a queued request) is refused instead of applied to the next
         stop, e.g. the engineer sign-off of block 8.
+
+        ``replace`` (an approval only) is called with the stopped block and the run's artifacts, and
+        returns new artifact entries, each ``{"block", "catalogue_id", "artifact", "supersedes": uri}``,
+        and details for the review entry (e.g. the corrections of a reading review, edp_kit.readings).
+        Later blocks read the new artifacts in place of the ones they supersede; those stay stored.
+        It may raise ``ValueError``: nothing is then recorded and the run stays at review.
         """
         snap = self.app.get_state(self._config(run_id))
         if REVIEW not in snap.next:
@@ -140,12 +148,18 @@ class Orchestrator:
         if block is not None and block != stopped:
             raise ValueError(f"run {run_id!r} is waiting for review of {stopped}, not {block}")
         entry: dict[str, Any] = {"block": stopped, "decision": decision, "reviewer": reviewer, "at": _now()}
+        update: dict[str, Any] = {}
+        if decision == "approve" and replace is not None:
+            added, details = replace(stopped, list((snap.values or {}).get("artifacts") or []))
+            if added:
+                update["artifacts"] = added
+            entry.update(details)
         if decision == "approve" and self.signer is not None and self.signer.required(snap.values or {}):
             # Raises SignOffError (a ValueError) when refused: nothing is recorded, the run stays at review.
             entry["signed"] = self.signer.sign(run_id, snap.values or {}, self.blocks, reviewer, entry["at"])
         self.app.update_state(
             self._config(run_id),
-            {"decision": {"decision": decision, "reviewer": reviewer}, "reviews": [entry]},
+            {"decision": {"decision": decision, "reviewer": reviewer}, "reviews": [entry], **update},
         )
         return self._invoke(run_id, None)
 
@@ -275,8 +289,12 @@ def _now() -> str:
 def _select_inputs(artifacts: list[dict[str, Any]], accepts: set[str]) -> list[Artifact]:
     """Per accepted kind: pipeline outputs if any exist, otherwise the run's uploaded inputs."""
     chosen: list[Artifact] = []
+    # A reviewed artifact (e.g. a corrected design graph) stands in for the one it supersedes.
+    superseded = {a["supersedes"] for a in artifacts if a.get("supersedes")}
     for kind in sorted(accepts):
-        of_kind = [a for a in artifacts if a["artifact"]["kind"] == kind]
+        of_kind = [
+            a for a in artifacts if a["artifact"]["kind"] == kind and a["artifact"]["uri"] not in superseded
+        ]
         produced = [a for a in of_kind if a["block"] != INPUT]
         chosen.extend(Artifact.model_validate(a["artifact"]) for a in (produced or of_kind))
     return chosen

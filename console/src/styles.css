@@ -2325,3 +2325,135 @@ circle.env-hit:focus-visible {
     width: 15rem;
   }
 }
+
+/* Reading review (deck SD-2): confirm or correct each value before the model is built */
+.check-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.reading-review h2 {
+  margin-top: 0;
+}
+
+.confidence-chart {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.confidence-chart .chart-title {
+  font-size: var(--step--1);
+  color: var(--graphite);
+  margin: 0 0 0.3rem;
+}
+
+.conf-row {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, auto) 1fr 2.8rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--step--1);
+  margin-bottom: 0.2rem;
+}
+
+.conf-track {
+  height: 0.5rem;
+  background: var(--grid);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.conf-bar {
+  display: block;
+  height: 100%;
+  background: var(--trace);
+}
+
+.conf-bar.is-low {
+  background: var(--redline);
+}
+
+.conf-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.25rem 0 0.75rem;
+  font-size: var(--step--1);
+  background: var(--sheet);
+}
+
+.reading-table th,
+.reading-table td {
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.reading-table thead th {
+  color: var(--graphite);
+  font-weight: 600;
+}
+
+.reading-table tbody th {
+  font-weight: 500;
+}
+
+.reading-table .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--trace);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.reading-table .link.is-selected {
+  font-weight: 700;
+}
+
+.reading-table .param-source {
+  display: block;
+  color: var(--graphite);
+}
+
+.reading-review .reading-table input {
+  width: 5.5rem;
+  margin: 0;
+}
+
+.reading-table .unit {
+  margin-left: 0.25rem;
+  color: var(--graphite);
+}
+
+.reading-table .was {
+  display: block;
+  color: var(--redline);
+}
+
+.reading-table tr.is-changed td {
+  background: var(--trace-wash);
+}
+
+.conf-chip {
+  font-variant-numeric: tabular-nums;
+}
+
+.conf-chip.is-low {
+  color: var(--redline);
+  font-weight: 700;
+}
+
+.reading-review .error-text {
+  color: var(--redline);
+}
