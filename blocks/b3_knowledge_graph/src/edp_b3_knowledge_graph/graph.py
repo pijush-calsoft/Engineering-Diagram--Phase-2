@@ -49,6 +49,7 @@ from edp_b3_knowledge_graph.store import (
 from edp_contracts import SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.geometry import TitleBlock
+from edp_kit.readings import live_features
 
 MIN_CONFIDENCE = 0.9  # plan Phase 3 exit criteria; OD-54
 
@@ -76,7 +77,7 @@ def descriptor(graph: DesignGraph) -> dict[str, Any]:
     nodes = {n.id: n for n in graph.nodes}
     counts: dict[str, int] = {}
     params: dict[str, list[float]] = {}
-    for f in (n for n in graph.nodes if n.kind == "feature"):
+    for f in live_features(graph):
         counts[f.feature_type or ""] = counts.get(f.feature_type or "", 0) + 1
         for e in (e for e in graph.edges if e.source == f.id):
             a = nodes[e.target].attributes
@@ -177,7 +178,7 @@ def ingest(
         )
     settled = dict(confirmed)
     nodes = {n.id: n for n in graph.nodes}
-    for f in (n for n in graph.nodes if n.kind == "feature"):
+    for f in live_features(graph):
         params = {}
         for e in (e for e in graph.edges if e.source == f.id):
             p = nodes[e.target]

@@ -164,9 +164,11 @@ export function Viewer3D({ runId, solids, traced, units, source = "input", peak 
           <button className="layer" aria-pressed={edges} onClick={() => setEdges((v) => !v)}>
             Edges
           </button>
-          <button className="layer" aria-pressed={holes} onClick={() => setHoles((v) => !v)} disabled={nHoles === 0}>
-            Hole axes<span className="layer-count">{nHoles}</span>
-          </button>
+          {source !== "model" || nHoles > 0 ? (
+            <button className="layer" aria-pressed={holes} onClick={() => setHoles((v) => !v)} disabled={nHoles === 0}>
+              Hole axes<span className="layer-count">{nHoles}</span>
+            </button>
+          ) : null}
         </div>
       </div>
       <div

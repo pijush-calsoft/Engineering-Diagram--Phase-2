@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Box, formatValue, zoneOf } from "../geometry";
-import type { DesignGraph, DesignNode, Flag, Geometry, RunView, SimilarParts } from "../types";
+import type { DesignGraph, DesignNode, FeatureEdit, Flag, Geometry, RunView, SimilarParts } from "../types";
+import { ReadingReview } from "./ReadingReview";
 
 const ASSOCIATION_TEXT: Record<string, string> = {
   by_value: "matched to a dimension by value",
   geometry_only: "from geometry, no dimension",
+  reviewed: "corrected at the reading review",
 };
 
 const FEATURE_NAME: Record<string, string> = { hole: "Hole", slot: "Slot", bend: "Bend" };
@@ -21,7 +23,14 @@ type Props = {
   view: RunView | null;
   selection: Selection;
   onSelect: (s: Selection) => void;
-  onReview: (decision: "approve" | "reject", reviewer: string) => void;
+  onReview: (
+    decision: "approve" | "reject",
+    reviewer: string,
+    corrections?: Record<string, number>,
+    features?: FeatureEdit[],
+  ) => void;
+  pick: string[] | null;
+  onPickChange: (pick: string[] | null) => void;
 };
 
 function handlesOf(node: DesignNode): Set<string> {
@@ -38,18 +47,38 @@ function revisionLabel(r: { part_number: string; revision: string | null }): str
   return r.revision ? `${r.part_number} rev ${r.revision}` : r.part_number;
 }
 
-export function Inspector({ geometry, graph, similar, settled, flags, box, view, selection, onSelect, onReview }: Props) {
+export function Inspector({ geometry, graph, similar, settled, flags, box, view, selection, onSelect, onReview, pick, onPickChange }: Props) {
   const [reviewer, setReviewer] = useState("");
   const nodes = new Map(graph?.nodes.map((n) => [n.id, n]) ?? []);
-  const features = graph?.nodes.filter((n) => n.kind === "feature") ?? [];
+  const features = graph?.nodes.filter((n) => n.kind === "feature" && !n.attributes.removed) ?? [];
+  const removed = graph?.nodes.filter((n) => n.kind === "feature" && n.attributes.removed && !n.attributes.retyped_to) ?? [];
   const partDims = graph?.nodes.filter((n) => n.attributes?.association === "part_level") ?? [];
   const toggle = (key: string, handles: Set<string>) =>
     onSelect(selection?.key === key ? null : { key, handles });
   const awaiting = view?.status.state === "awaiting_review" && !view.running;
+  const stop = view?.status.results.at(-1);
+  const readingStop =
+    awaiting && stop?.block === "b2_interpretation" && stop.flags.some((f) => f.code === "READING_REVIEW");
+  // A new stop (or another run's) starts with an empty name, so one person's decision is not carried into the next.
+  const stopKey = awaiting ? `${view.status.run_id}:${stop?.block}` : undefined;
+  useEffect(() => setReviewer(""), [stopKey]);
 
   return (
     <aside className="inspector" aria-label="What the platform read">
-      {awaiting && (
+      {readingStop && graph && view && (
+        <ReadingReview
+          key={view.status.run_id}
+          graph={graph}
+          geometry={geometry}
+          view={view}
+          selection={selection}
+          onSelect={onSelect}
+          onReview={onReview}
+          pick={pick}
+          onPickChange={onPickChange}
+        />
+      )}
+      {awaiting && !readingStop && (
         <section className="review">
           <h2>This run is waiting for your review</h2>
           <p>A block flagged something it could not settle. Check the flags below, then decide.</p>
@@ -170,7 +199,11 @@ export function Inspector({ geometry, graph, similar, settled, flags, box, view,
                     {params.map((p) => {
                       const a = p.attributes;
                       const confirmed = settled.ids.has(p.id);
-                      const source = confirmed ? "from geometry, confirmed by similar parts" : ASSOCIATION_TEXT[a.association];
+                      const source = confirmed
+                        ? "from geometry, confirmed by similar parts"
+                        : a.added_by
+                          ? `added at the reading review by ${a.added_by}`
+                          : ASSOCIATION_TEXT[a.association];
                       return (
                         <li key={p.id}>
                           <button
@@ -192,6 +225,13 @@ export function Inspector({ geometry, graph, similar, settled, flags, box, view,
               );
             })}
           </ul>
+          {removed.length > 0 && (
+            <p className="quiet small">
+              Removed at the reading review:{" "}
+              {removed.map((f) => `${f.id}${f.attributes.removed_by ? ` (by ${f.attributes.removed_by})` : ""}`).join(", ")}. The
+              drawing is unchanged.
+            </p>
+          )}
           {partDims.length > 0 && (
             <details>
               <summary>Overall dimensions ({partDims.length})</summary>

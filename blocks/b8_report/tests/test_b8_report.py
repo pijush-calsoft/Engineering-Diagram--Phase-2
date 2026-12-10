@@ -117,3 +117,46 @@ def test_a_typed_number_blocks_the_report():
     report.sections[0].text += " The bolts are 24 mm."
     problems = check(report, store, identifiers)
     assert problems == ["section summary: number 24 is not a cited Run Store value"]
+
+
+def test_features_changed_at_the_reading_review_are_named_and_flagged():
+    docs = documents()
+    nodes = docs["design_graph"]["nodes"]
+    who = {"added_by": "design lead", "added_at": "t0"}
+    nodes += [
+        {
+            "id": "hole2",
+            "kind": "feature",
+            "feature_type": "hole",
+            "attributes": {"removed": True, "removed_by": "design lead"},
+        },
+        {
+            "id": "hole3",
+            "kind": "feature",
+            "feature_type": "hole",
+            "attributes": {"removed": True, "retyped_to": "slot1"},
+        },
+        {
+            "id": "slot1",
+            "kind": "feature",
+            "feature_type": "slot",
+            "attributes": {"retyped_from": "hole3", "retyped_from_type": "hole", **who},
+        },
+        {"id": "slot1.length", "kind": "parameter", "attributes": {"value_mm": 60.0}},
+        {"id": "slot1.width", "kind": "parameter", "attributes": {"value_mm": 24.0}},
+        {"id": "hole4", "kind": "feature", "feature_type": "hole", "attributes": who},
+        {"id": "hole4.diameter", "kind": "parameter", "attributes": {"value_mm": 18.0}},
+    ]
+    store = RunStore(docs)
+    report, identifiers, _ = compose("run-1", store)
+    assert check(report, store, identifiers) == []
+    inputs = next(s.text for s in report.sections if s.key == "inputs")
+    assert (
+        "Features changed at the reading review: hole2 removed by design lead; hole3, read as a hole, "
+        "changed to a slot (slot1, 60 x 24 mm, cut at the centre of the plate) by design lead; "
+        "hole4 (a hole) added by design lead."
+    ) in inputs
+    assert "hole1, diameter 22 mm; hole4, diameter 18 mm." in inputs  # removed holes are not listed
+    assert "added, removed or changed by a person" in next(
+        s.text for s in report.sections if s.key == "flags"
+    )

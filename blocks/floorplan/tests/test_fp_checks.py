@@ -163,6 +163,10 @@ def test_report_numbers_all_trace_to_the_run_store():
     text = " ".join(s.text for s in composed.report.sections)
     assert "C25/30" in text and "footprint 10 x 9 m chosen" in text and "Bedroom 3" in text
     assert len(composed.report.claims) > 20
+    # Each skipped stair panel is named with its level, so two stairs are not one line said twice.
+    assert len(slabs["skipped"]) == 2
+    for lv in plan["levels"]:
+        assert f"Not checked: Stair ({lv['name']}): stair panels are not checked." in text
 
 
 def test_a_changed_number_is_refused_by_the_fact_check():

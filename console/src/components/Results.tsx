@@ -78,6 +78,10 @@ export function Results({ runId, view, results, previous, onRerun, onReview, sel
       live = false;
     };
   }, [signedRun]);
+  // Each stop is decided by its own role (the margin by a design lead, sign-off by an engineer): start each one empty.
+  const stopKey =
+    view?.status.state === "awaiting_review" ? `${runId}:${view.status.results.at(-1)?.block}` : undefined;
+  useEffect(() => setSigner(""), [stopKey]);
 
   if (!runId || !view) return <p className="quiet results">Run a construction sample to see the model, margin and report.</p>;
   const byBlock = Object.fromEntries(view.status.results.map((r) => [r.block, r]));

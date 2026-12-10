@@ -31,6 +31,7 @@ from edp_b3_knowledge_graph.graph import Similar
 from edp_b3_knowledge_graph.store import FEATURE, HAS_FEATURE, GraphStore
 from edp_contracts import SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
+from edp_kit.readings import live_features
 
 AGREE_REL_TOL = 1e-6  # same tolerance idea as block 2's REL_TOL (OD-45)
 BASE_CONFIDENCE = 0.7  # block 2's geometry_only confidence
@@ -79,7 +80,7 @@ def corroborate(
 ) -> list[Corroboration]:
     nodes = {n.id: n for n in graph.nodes}
     out = []
-    for f in (n for n in graph.nodes if n.kind == "feature"):
+    for f in live_features(graph):
         mine = {}
         for e in (e for e in graph.edges if e.source == f.id):
             p = nodes[e.target].attributes

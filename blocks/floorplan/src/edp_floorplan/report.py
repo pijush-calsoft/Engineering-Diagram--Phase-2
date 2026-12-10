@@ -8,6 +8,7 @@ the design's assumptions and standard references are identifiers, so their digit
 numbers. The DOCX and PDF come from block 8's writers, with this report's title, rows and section names.
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -127,7 +128,7 @@ def compose(
             f"thin-plate solution {b.n(f'slab_checks:/panels/{i}/navier_mm', 'mm')} mm."
         )
     for note in slabs.get("skipped") or []:
-        lines.append(f"Not checked: {_strip_digits_note(note)}")
+        lines.append(f"Not checked: {_skipped_note(note, levels)}")
     sections.append(b.section("margins", " ".join(lines)))
 
     # To review
@@ -173,6 +174,13 @@ def _name(element: str, rooms: list[dict[str, Any]], levels: dict[int, str]) -> 
     return "the plan" if element == "plan" else "an opening"
 
 
-def _strip_digits_note(note: str) -> str:
-    """Skipped-room notes carry a level number; say it in words-free form for the fact check."""
-    return note.split(" (level", 1)[0] + " (stair panels are not checked)."
+_SKIPPED = re.compile(r"^(?P<room>.+) \(level (?P<level>\d+)\): (?P<type>.+) panels are not checked$")
+
+
+def _skipped_note(note: str, levels: dict[int, str]) -> str:
+    """A skipped-room note (``edp_floorplan.structure``) with its level by name: level names are
+    identifiers for the fact check, a bare level number would not be."""
+    m = _SKIPPED.match(note)
+    if m is None or int(m["level"]) not in levels:
+        return note.split(" (level", 1)[0] + " (its panel type is not checked)."
+    return f"{m['room']} ({levels[int(m['level'])]}): {m['type']} panels are not checked."

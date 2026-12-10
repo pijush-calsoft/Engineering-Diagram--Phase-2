@@ -54,6 +54,12 @@ export type DesignNode = {
   sources: Locator[];
 };
 
+// Reading review: a feature added, removed or changed to another type (edp_kit.readings), drawing units.
+export type FeatureEdit =
+  | { action: "add"; type: string; values: Record<string, number>; handles: string[] }
+  | { action: "remove"; id: string }
+  | { action: "retype"; id: string; type: string; values: Record<string, number> };
+
 export type DesignGraph = {
   nodes: DesignNode[];
   edges: { source: string; target: string; relation: string }[];
@@ -75,6 +81,7 @@ export type RunView = {
     next: string[];
     results: BlockResultRecord[];
     error: string | null;
+    reviews?: { block: string; decision: string; reviewer: string; at: string }[];
   };
   running: boolean;
   upload: { file_id: string; dataset_id: string; commit: string; kind: string; filename: string } | null;

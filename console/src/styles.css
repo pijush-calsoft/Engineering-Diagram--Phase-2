@@ -654,6 +654,18 @@ button.layer[aria-pressed="true"] {
   font-weight: 650;
 }
 
+/* Reading review: picking the entities of a missed feature. A wide clear stroke is the hit area. */
+.ent .pick-target :is(line, circle, path, polyline) {
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: crosshair;
+}
+
+.ent[data-handle]:hover > :not(.pick-target) :is(line, circle, path, polyline),
+.ent[data-handle]:hover > :is(line, circle, path, polyline) {
+  stroke: var(--trace);
+}
+
 /* Title block: the sheet's run record, set like a drawing title block. */
 .title-block {
   margin: 0;
@@ -2324,4 +2336,189 @@ circle.env-hit:focus-visible {
   .title-block {
     width: 15rem;
   }
+}
+
+/* Reading review (deck SD-2): confirm or correct each value before the model is built */
+.check-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.reading-review h2 {
+  margin-top: 0;
+}
+
+.confidence-chart {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.confidence-chart .chart-title {
+  font-size: var(--step--1);
+  color: var(--graphite);
+  margin: 0 0 0.3rem;
+}
+
+.conf-row {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, auto) 1fr 2.8rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--step--1);
+  margin-bottom: 0.2rem;
+}
+
+.conf-track {
+  height: 0.5rem;
+  background: var(--grid);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.conf-bar {
+  display: block;
+  height: 100%;
+  background: var(--trace);
+}
+
+.conf-bar.is-low {
+  background: var(--redline);
+}
+
+.conf-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.25rem 0 0.75rem;
+  font-size: var(--step--1);
+  background: var(--sheet);
+}
+
+.reading-table th,
+.reading-table td {
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.reading-table thead th {
+  color: var(--graphite);
+  font-weight: 600;
+}
+
+.reading-table tbody th {
+  font-weight: 500;
+}
+
+.reading-table .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--trace);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.reading-table .link.is-selected {
+  font-weight: 700;
+}
+
+.reading-table .param-source {
+  display: block;
+  color: var(--graphite);
+}
+
+.reading-review .reading-table input {
+  width: 5.5rem;
+  margin: 0;
+}
+
+.reading-table .unit {
+  margin-left: 0.25rem;
+  color: var(--graphite);
+}
+
+.reading-table .was {
+  display: block;
+  color: var(--redline);
+}
+
+.reading-table tr.is-changed td {
+  background: var(--trace-wash);
+}
+
+.conf-chip {
+  font-variant-numeric: tabular-nums;
+}
+
+.conf-chip.is-low {
+  color: var(--redline);
+  font-weight: 700;
+}
+
+.reading-review .error-text {
+  color: var(--redline);
+}
+
+/* Reading review: features kept, removed, changed or added. */
+.feature-review {
+  margin: 0.75rem 0;
+}
+
+.feature-review h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.feature-edits {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+}
+
+.feature-edits > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.feature-edits > li.is-changed {
+  background: var(--trace-wash);
+}
+
+.feature-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.feature-values label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.feature-values input {
+  width: 5.5rem;
+}
+
+.feature-draft {
+  border: 1px dashed var(--trace);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin: 0.4rem 0;
 }

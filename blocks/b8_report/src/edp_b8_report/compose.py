@@ -95,14 +95,66 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
             b.add(f"drawing.{role}", drawing_ref, "mm")
         else:
             b.add(f"plate.{role}", drawing_ref, "mm")
-    holes = sorted(n["id"] for n in nodes if n["kind"] == "feature" and n.get("feature_type") == "hole")
+    # Readings a person corrected at the reading review (edp_kit.readings): cite both values.
+    corrections: list[tuple[str, str, str]] = []  # (node id, claim key, reviewer)
+    for i, n in enumerate(nodes):
+        a = n["attributes"]
+        if n["kind"] != "parameter" or "corrected_from" not in a or a.get("corrected_from_mm") is None:
+            continue
+        key = f"corr{len(corrections)}"
+        b.add(f"{key}.to", f"design_graph:/nodes/{i}/attributes/value_mm", "mm")
+        b.add(f"{key}.from", f"design_graph:/nodes/{i}/attributes/corrected_from_mm", "mm")
+        b.ident(n["id"], a.get("corrected_by") or "")
+        corrections.append((n["id"], key, a.get("corrected_by") or "a reviewer"))
+    # Features a person added, removed or changed at the reading review (edp_kit.readings).
+    feature_changes: list[str] = []
+    for n in nodes:
+        a = n["attributes"]
+        if n["kind"] != "feature":
+            continue
+        if a.get("removed") and not a.get("retyped_to"):
+            by = a.get("removed_by") or "a reviewer"
+            feature_changes.append(f"{n['id']} removed by {by}")
+        elif a.get("retyped_from") or a.get("added_by"):
+            by = a.get("added_by") or "a reviewer"
+            size = ""
+            if n["feature_type"] == "slot":
+                # The plate template cuts one slot, centred on the plate (edp_b4_generation.templates).
+                key = f"fc{len(feature_changes)}"
+                for name in ("length", "width"):
+                    b.add(
+                        f"{key}.{name}",
+                        f"design_graph:/nodes/{_pointer(nodes, n['id'] + '.' + name)}/attributes/value_mm",
+                        "mm",
+                    )
+                size = f", {{{key}.length}} x {{{key}.width}} mm, cut at the centre of the plate"
+            if a.get("retyped_from"):
+                b.ident(a["retyped_from"])
+                feature_changes.append(
+                    f"{a['retyped_from']}, read as a {a.get('retyped_from_type')}, "
+                    f"changed to a {n['feature_type']} ({n['id']}{size}) by {by}"
+                )
+            else:
+                feature_changes.append(f"{n['id']} ({'a ' + n['feature_type'] + size}) added by {by}")
+        else:
+            continue
+        b.ident(n["id"], by)
+    holes = sorted(
+        n["id"]
+        for n in nodes
+        if n["kind"] == "feature" and n.get("feature_type") == "hole" and not n["attributes"].get("removed")
+    )
     b.ident(*holes)
-    if holes:
-        b.add(
-            "hole.diameter",
-            f"design_graph:/nodes/{_pointer(nodes, holes[0] + '.diameter')}/attributes/value_mm",
-            "mm",
-        )
+    # Holes grouped by diameter: they usually share one, but a corrected reading can differ.
+    by_diameter: dict[float, list[tuple[str, int]]] = {}
+    for h in holes:
+        i = _pointer(nodes, h + ".diameter")
+        by_diameter.setdefault(nodes[i]["attributes"]["value_mm"], []).append((h, i))
+    hole_groups: list[tuple[list[str], str]] = []  # (hole ids, claim key)
+    for g, members in enumerate(by_diameter.values()):
+        key = "hole.diameter" if len(by_diameter) == 1 else f"hole{g}.diameter"
+        b.add(key, f"design_graph:/nodes/{members[0][1]}/attributes/value_mm", "mm")
+        hole_groups.append(([h for h, _ in members], key))
 
     mesh = "solver_runs:/mesh"
     b.add("mesh.elements", f"{mesh}/elements")
@@ -164,7 +216,9 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         + (f" {envelope_summary}" if envelope_summary else ""),
     )
     hole_text = (
-        f" Anchor holes {', '.join(holes)}, diameter {{hole.diameter}} mm."
+        " Anchor holes "
+        + "; ".join(f"{', '.join(ids)}, diameter {{{key}}} mm" for ids, key in hole_groups)
+        + "."
         if holes
         else " No holes were read."
     )
@@ -178,10 +232,23 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         ]
         sentence = "; ".join(parts)
         source_text = f" {sentence[0].upper()}{sentence[1:]}."
+    correction_text = ""
+    if corrections:
+        correction_text = (
+            " Corrected at the reading review: "
+            + "; ".join(
+                f"{node} read as {{{key}.from}} mm, set to {{{key}.to}} mm by {by}"
+                for node, key, by in corrections
+            )
+            + "."
+        )
+    if feature_changes:
+        correction_text += " Features changed at the reading review: " + "; ".join(feature_changes) + "."
     b.section(
         "inputs",
         "Plate {plate.length} x {plate.width} x {plate.thickness} mm"
         + ("." + source_text if changed else ", read from the drawing's dimensions.")
+        + correction_text
         + hole_text
         + f" Material {mat['grade']} from domain pack {runs['domain_pack']}: f_y {{mat.fy}} MPa for this "
         f"thickness ({mat['row']['handle']}), gamma_M0 {{mat.gamma}}, E {{mat.E}} MPa. "
@@ -195,6 +262,7 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         "model",
         "Editable CadQuery script generated from the design graph by template; every script parameter traces "
         "to a drawing dimension"
+        + (" or to a reading corrected at the reading review" if corrections or feature_changes else "")
         + (f", and the script marks the changed {_and(changed)} as overridden" if changed else "")
         + ". Meshed with Gmsh into {mesh.elements} second-order tetrahedra (C3D10), "
         "element size {mesh.size_max} mm down to {mesh.size_min} mm, "
@@ -208,6 +276,18 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         flag_text.append(
             f"The {_and(changed)} differs from the drawing: the drawing must be revised before "
             "this design is issued."
+        )
+    if corrections:
+        flag_text.append(
+            ("Readings were" if len(corrections) > 1 else "A reading was")
+            + " corrected by a person: check that the drawing states the intended value "
+            "before this design is issued."
+        )
+    if feature_changes:
+        flag_text.append(
+            ("Features were" if len(feature_changes) > 1 else "A feature was")
+            + " added, removed or changed by a person: check that the drawing shows the intended features "
+            "before this design is issued."
         )
     if illustrative:
         flag_text.append("The load case is illustrative and must be replaced with project loads (OD-56).")
@@ -229,6 +309,7 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         "grade": mat["grade"],
         "governing": governing,
         "overrides": {r: b.claims[f"plate.{r}"].value for r in changed},
+        "corrections": {node: b.claims[f"{key}.to"].value for node, key, _ in corrections},
     }
     return Composed(report, b.identifiers, summary, b.templates)
 

@@ -4,6 +4,7 @@ import type {
   CitedAnswer,
   DesignChatReply,
   DesignInfo,
+  FeatureEdit,
   LineageRecord,
   Mesh,
   QueueItem,
@@ -27,26 +28,38 @@ async function json<T>(res: Response): Promise<T> {
 export const api = {
   blocks: () => fetch("/api/blocks").then((r) => json<BlockInfo[]>(r)),
   samples: () => fetch("/api/samples").then((r) => json<string[]>(r)),
-  runSample: (name: string) =>
-    fetch(`/api/runs/sample?name=${encodeURIComponent(name)}`, { method: "POST" }).then((r) =>
-      json<{ run_id: string }>(r),
-    ),
+  // reviewReadings: block 2 stops so a person confirms or corrects the readings (deck SD-2).
+  runSample: (name: string, reviewReadings = false) =>
+    fetch(`/api/runs/sample?name=${encodeURIComponent(name)}${reviewReadings ? "&review_readings=true" : ""}`, {
+      method: "POST",
+    }).then((r) => json<{ run_id: string }>(r)),
   // pipeline "floor_plan_read" reads a floor-plan DXF into a plan (phase C, OD-82).
-  upload: (file: File, pipeline?: string) => {
+  upload: (file: File, pipeline?: string, reviewReadings = false) => {
     const form = new FormData();
     form.append("file", file);
-    const query = pipeline ? `?pipeline=${encodeURIComponent(pipeline)}` : "";
+    const params = new URLSearchParams();
+    if (pipeline) params.set("pipeline", pipeline);
+    if (reviewReadings) params.set("review_readings", "true");
+    const query = params.size ? `?${params}` : "";
     return fetch(`/api/runs${query}`, { method: "POST", body: form }).then((r) => json<{ run_id: string }>(r));
   },
   run: (id: string) => fetch(`/api/runs/${id}`).then((r) => json<RunView>(r)),
   artifact: <T>(uri: string) => fetch(`/api/artifact?uri=${encodeURIComponent(uri)}`).then((r) => json<T>(r)),
   // `block` is the review stop the reviewer was shown: the server refuses a decision for a stop the run
   // has already left (a second click or a queued request), so it cannot sign off the next stop.
-  review: (id: string, decision: "approve" | "reject", reviewer: string, block?: string) =>
+  // `corrections` (a reading review only): parameter id -> corrected value in the drawing's units.
+  review: (
+    id: string,
+    decision: "approve" | "reject",
+    reviewer: string,
+    block?: string,
+    corrections?: Record<string, number>,
+    features?: FeatureEdit[],
+  ) =>
     fetch(`/api/runs/${id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, reviewer, block }),
+      body: JSON.stringify({ decision, reviewer, block, corrections: corrections ?? {}, features: features ?? [] }),
     }).then((r) => json<unknown>(r)),
   chatStatus: () => fetch("/api/chat").then((r) => json<ChatStatus>(r)),
   chat: (id: string, question: string, history: { question: string; answer: string }[], signal?: AbortSignal) =>

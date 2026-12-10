@@ -20,6 +20,7 @@ import type {
   ChatStatus,
   DesignGraph,
   Envelopes,
+  FeatureEdit,
   Flag,
   FloorPlan,
   Geometry,
@@ -107,6 +108,22 @@ export function App() {
   const [blocks, setBlocks] = useState<BlockInfo[]>([]);
   const [samples, setSamples] = useState<string[]>([]);
   const [sample, setSample] = useState("");
+  // Deck SD-2: stop after the drawing is read so a person confirms each value. Remembered per browser.
+  const [reviewReadings, setReviewReadingsState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("edp.reviewReadings") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const setReviewReadings = (on: boolean) => {
+    setReviewReadingsState(on);
+    try {
+      localStorage.setItem("edp.reviewReadings", String(on));
+    } catch {
+      /* storage blocked: the choice lasts for this page only */
+    }
+  };
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [runId, setRunId] = useState<string | null>(null);
   const [view, setView] = useState<RunView | null>(null);
@@ -114,6 +131,9 @@ export function App() {
   const [states, setStates] = useState<Record<string, BlockState>>({});
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [graph, setGraph] = useState<DesignGraph | null>(null);
+  // Reading review: the entities picked on the drawing for a missed feature (null when not picking).
+  const [pick, setPick] = useState<string[] | null>(null);
+  const togglePick = useCallback((h: string) => setPick((p) => (p ? (p.includes(h) ? p.filter((x) => x !== h) : [...p, h]) : p)), []);
   const [similar, setSimilar] = useState<SimilarParts | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -178,6 +198,17 @@ export function App() {
       }),
     );
     setStates((prev) => ({ ...prev, ...stored }));
+    const last = v.status.results.at(-1);
+    // At a review stop, show the tab that holds the decision, once per stop.
+    if (v.status.state === "awaiting_review" && last && !loaded.current.has(`stop:${last.block}`)) {
+      if (v.pipeline?.startsWith("floor_plan")) {
+        loaded.current.add(`stop:${last.block}`);
+        setTab("plan"); // floor-plan stops are decided in the Plan panel
+      } else if (last.block === "b2_interpretation" && last.flags.some((f) => f.code === "READING_REVIEW")) {
+        loaded.current.add(`stop:${last.block}`);
+        setTab("read"); // the reading review is in Read from the drawing
+      }
+    }
     if (v.upload?.kind === "image" && !loaded.current.has("scan")) {
       loaded.current.add("scan");
       const url = api.sourceUrl(id);
@@ -248,6 +279,7 @@ export function App() {
     setStates({});
     setGeometry(null);
     setGraph(null);
+    setPick(null);
     setSimilar(null);
     setScan(null);
     setSelection(null);
@@ -305,10 +337,15 @@ export function App() {
     if (runId) begin(() => api.rerun(runId, overrides));
   };
 
-  const review = async (decision: "approve" | "reject", reviewer: string) => {
+  const review = async (
+    decision: "approve" | "reject",
+    reviewer: string,
+    corrections?: Record<string, number>,
+    features?: FeatureEdit[],
+  ) => {
     if (!runId) return;
     try {
-      await api.review(runId, decision, reviewer, view?.status.results.at(-1)?.block);
+      await api.review(runId, decision, reviewer, view?.status.results.at(-1)?.block, corrections, features);
       follow(runId);
     } catch (e) {
       setError((e as Error).message);
@@ -321,8 +358,13 @@ export function App() {
     (key: string, handles: Set<string>) => {
       setSurface("drawing");
       cite(key, handles);
+      // A floor plan is drawn from what was read, not from the DXF: select the room the record came from.
+      if (plan) {
+        const room = plan.rooms.find((r) => r.sources.some((s) => s.handle && handles.has(s.handle)));
+        setPlanRoom(room?.id ?? null);
+      }
     },
-    [cite],
+    [cite, plan],
   );
 
   // Continue a run that stopped mid-block from its last checkpoint (POST /api/runs/{id}/resume).
@@ -393,7 +435,9 @@ export function App() {
   const shownTab = isPlan
     ? (planTabs as readonly string[]).includes(tab)
       ? tab
-      : "design"
+      : pipeline === "floor_plan_read"
+        ? "plan" // a plan read from a drawing is changed by changing the drawing, not by chat
+        : "design"
     : (drawingTabs as readonly string[]).includes(tab)
       ? tab
       : "read";
@@ -483,7 +527,7 @@ export function App() {
           <span className="quick-label">Or try a sample</span>
           <div className="quick-list">
             {quickSamples.map((s) => (
-              <button key={s} className="quick-item" onClick={() => begin(() => api.runSample(s))}>
+              <button key={s} className="quick-item" onClick={() => begin(() => api.runSample(s, reviewReadings))}>
                 <span className={`kind-badge kind-${s.split(".").pop()?.toLowerCase()}`}>{s.split(".").pop()?.toUpperCase()}</span>
                 {s}
               </button>
@@ -506,12 +550,17 @@ export function App() {
 
   const nonInfoFlags = flags.filter((f) => f.severity !== "info").length;
   const infoFlags = flags.length - nonInfoFlags;
+  // Flags of a block a person has already decided are no longer "to review".
+  const decided = new Set((view?.status.reviews ?? []).map((r) => r.block));
+  const openFlags = (view?.status.results ?? [])
+    .filter((r) => !decided.has(r.block))
+    .reduce((n, r) => n + r.flags.filter((f) => f.severity !== "info").length, 0);
   const stateKey = view ? (view.running ? "running" : view.status.state) : runId ? "unknown" : "";
   const onDrop = (ev: React.DragEvent) => {
     ev.preventDefault();
     setDragging(false);
     const f = ev.dataTransfer.files?.[0];
-    if (f) begin(() => api.upload(f));
+    if (f) begin(() => api.upload(f, undefined, reviewReadings));
   };
 
   return (
@@ -549,11 +598,15 @@ export function App() {
                   ))}
                 </select>
               </div>
-              <button onClick={() => begin(() => api.runSample(sample))} disabled={!sample}>
+              <button onClick={() => begin(() => api.runSample(sample, reviewReadings))} disabled={!sample}>
                 Run sample
               </button>
             </div>
           )}
+          <label className="check-toggle" title="Stop after the drawing is read, so you confirm or correct each value first">
+            <input type="checkbox" checked={reviewReadings} onChange={(e) => setReviewReadings(e.target.checked)} />
+            Confirm readings first
+          </label>
           <span className="controls-divider" aria-hidden="true" />
           <button className="secondary" onClick={() => fileInput.current?.click()}>
             Upload a file
@@ -587,7 +640,7 @@ export function App() {
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) begin(() => api.upload(f));
+              if (f) begin(() => api.upload(f, undefined, reviewReadings));
               e.target.value = "";
             }}
           />
@@ -652,7 +705,11 @@ export function App() {
               view?.upload?.kind && <span className="kind-badge">{view.upload.kind.toUpperCase()}</span>
             )}
             <span className={`status-chip status-${stateKey}`}>{runState}</span>
-            {nonInfoFlags > 0 && <span className="chip chip-warn">{nonInfoFlags} to review</span>}
+            {openFlags > 0 ? (
+              <span className="chip chip-warn">{openFlags} to review</span>
+            ) : (
+              nonInfoFlags > 0 && <span className="chip">{nonInfoFlags} reviewed</span>
+            )}
             {infoFlags > 0 && <span className="chip">{infoFlags} notes</span>}
             {runs.find((r) => r.run_id === runId)?.data_class === "client" && (
               <span className="chip chip-danger">Client data</span>
@@ -758,6 +815,7 @@ export function App() {
               onSelect={cite}
               titleBlock={titleBlock}
               empty={empty}
+              picking={pick ? { picked: new Set(pick), onPick: togglePick } : null}
             />
           )}
         </div>
@@ -833,6 +891,8 @@ export function App() {
               selection={selection}
               onSelect={setSelection}
               onReview={review}
+              pick={pick}
+              onPickChange={setPick}
             />
           </div>
           <div role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={shownTab !== "check"} className="panel">

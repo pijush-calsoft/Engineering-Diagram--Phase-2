@@ -219,3 +219,76 @@ def test_suite_scores_and_can_fail(tmp_path):
     label.features[0].parameters["diameter"] += 1.0
     r = evaluate_drawing(tmp_path / f"{label.id}.dxf", label, value_tol=1e-6)
     assert r["matched"] == r["truth_features"] - 1
+
+
+def _hole_run(fabric: FabricStore, params: dict) -> object:
+    """Block 2 on a plate with one dimensioned hole and one undimensioned hole."""
+    doc, msp = plate()
+    msp.add_circle((20, 15), 3)
+    msp.add_diameter_dim(
+        center=(20, 15), radius=3, angle=45, dimstyle="EZ_RADIUS", override={"dimlfac": 1}
+    ).render()
+    msp.add_circle((80, 35), 4)  # no dimension: geometry only, confidence 0.7
+    buf = io.StringIO()
+    doc.write(buf)
+    up = fabric.ingest("h.dxf", buf.getvalue().encode(), uploader="t")
+    geo = DrawingParser(fabric).run(BlockRequest(run_id="r", inputs=[up.as_artifact()])).outputs
+    return Interpretation(fabric).run(BlockRequest(run_id="r", inputs=geo, params=params))
+
+
+def test_a_run_that_asks_for_it_stops_for_the_reading_review(tmp_path):
+    # Deck SD-2 (slide 70): a person confirms what was read before the model is built.
+    fabric = FabricStore(tmp_path)
+    plain = _hole_run(fabric, {})
+    assert plain.status == "ok" and "READING_REVIEW" not in {f.code for f in plain.flags}
+    result = _hole_run(fabric, {"review_readings": True})
+    assert result.status == "needs_review"
+    flag = next(f for f in result.flags if f.code == "READING_REVIEW")
+    assert flag.severity == "review" and "below 0.9 confidence" in flag.message
+    confidence = next(iter(result.metrics.values()))["confidence"]
+    # Positions are undimensioned (0.7); only the first hole has a diameter dimension (1.0).
+    assert sorted(v["mean"] for v in confidence.values()) == [0.7, 0.8]
+    assert min(v["min"] for v in confidence.values()) == 0.7
+
+
+def test_corrections_carried_from_an_earlier_run_are_applied(tmp_path):
+    fabric = FabricStore(tmp_path)
+    carried = {"hole1.diameter": {"value": 6.5, "by": "design lead", "at": "2026-12-07T10:00:00+00:00"}}
+    result = _hole_run(fabric, {"corrections": carried})
+    assert result.status == "ok"  # a carried correction is noted, not asked about again
+    note = next(f for f in result.flags if f.code == "READING_CORRECTED")
+    assert note.severity == "info" and "by design lead" in note.message
+    graph = DesignGraph.model_validate_json(fabric.read(result.outputs[0].uri))
+    a = next(n for n in graph.nodes if n.id == "hole1.diameter").attributes
+    assert a["value"] == 6.5 and a["association"] == "reviewed" and a["corrected_by"] == "design lead"
+    stale = _hole_run(fabric, {"corrections": {"hole9.diameter": {"value": 6.5}}})
+    assert stale.status == "needs_review" and "BAD_CORRECTION" in {f.code for f in stale.flags}
+
+
+def test_feature_edits_carried_from_an_earlier_run_are_applied(tmp_path):
+    # Reading review: a feature read in error is removed, a missed one is added from the entities a
+    # person picked on the drawing; a re-run applies the same edits and notes them.
+    fabric = FabricStore(tmp_path)
+    first = DesignGraph.model_validate_json(fabric.read(_hole_run(fabric, {}).outputs[0].uri))
+    picked = next(n for n in first.nodes if n.id == "hole2").sources[0].handle
+    by = {"by": "design lead", "at": "2026-12-10T10:00:00+00:00"}
+    carried = [
+        {"action": "remove", "id": "hole2", **by},
+        {
+            "action": "add",
+            "type": "hole",
+            "values": {"diameter": 8.0, "x": 70.0, "y": 25.0},
+            "handles": [picked],
+            **by,
+        },
+    ]
+    result = _hole_run(fabric, {"feature_edits": carried})
+    assert result.status == "ok"  # carried edits are noted, not asked about again
+    codes = [f.code for f in result.flags if f.code.startswith("READING_FEATURE")]
+    assert codes == ["READING_FEATURE_REMOVED", "READING_FEATURE_ADDED"]
+    graph = DesignGraph.model_validate_json(fabric.read(result.outputs[0].uri))
+    nodes = {n.id: n for n in graph.nodes}
+    assert nodes["hole2"].attributes["removed_by"] == "design lead" and "hole2.diameter" not in nodes
+    assert nodes["hole3.diameter"].attributes["value"] == 8.0 and nodes["hole3"].sources[0].handle == picked
+    stale = _hole_run(fabric, {"feature_edits": [{"action": "remove", "id": "hole9", **by}]})
+    assert stale.status == "needs_review" and "BAD_CORRECTION" in {f.code for f in stale.flags}

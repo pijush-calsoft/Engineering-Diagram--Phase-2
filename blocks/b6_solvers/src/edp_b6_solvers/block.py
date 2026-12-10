@@ -43,6 +43,7 @@ from edp_contracts.artifacts.margins import SCHEMA_VERSION, Margin, Margins
 from edp_contracts.artifacts.solver_runs import SCHEMA_VERSION as RUNS_SCHEMA_VERSION
 from edp_contracts.artifacts.solver_runs import MaterialUsed, MeshInfo, SolverRun, SolverRuns
 from edp_kit import ArtifactStore, OverrideError, overrides, pass_through, skip_reason
+from edp_kit.readings import live_features
 
 ASSUMPTIONS = [
     "linear elastic, small displacement",
@@ -124,7 +125,7 @@ def part_family(graph: DesignGraph, pack_name: str) -> str | None:
     length, width, thickness) make a flat plate, whose family the pack names (``FAMILY_BY_PACK``).
     None when the graph shows neither.
     """
-    if any(n.kind == "feature" and n.feature_type == "bend" for n in graph.nodes):
+    if any(n.feature_type == "bend" for n in live_features(graph)):
         return "bracket"
     roles = {n.attributes.get("role") for n in graph.nodes if n.kind == "parameter"}
     if set(PLATE_ROLES) <= roles:

@@ -36,7 +36,8 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -52,15 +53,27 @@ from edp_catalogue import Catalogue
 from edp_catalogue.answer import CitedAnswer, Turn, cited_answer, facts_from_run
 from edp_catalogue.lineage import lineage_records, openlineage_events, to_jsonl
 from edp_contracts import Artifact, Block, SourceLocator
+from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION as PLAN_SCHEMA_VERSION
 from edp_contracts.artifacts.floor_plan import PlanBrief
+from edp_contracts.artifacts.geometry import Geometry
 from edp_contracts.registry import discover_blocks
 from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
 from edp_floorplan import LayoutError, PackError, design_turn, load_layout
 from edp_floorplan import Turn as DesignTurn
 from edp_floorplan import layout as lay_out
 from edp_gateway import DataClass, Gateway, GatewayConfig, GatewayError
-from edp_kit import InMemoryEventBus, OverrideError, parse_overrides
+from edp_kit import (
+    CorrectionError,
+    InMemoryEventBus,
+    OverrideError,
+    apply_corrections,
+    apply_feature_edits,
+    check_corrections_kept,
+    parse_corrections,
+    parse_feature_edits,
+    parse_overrides,
+)
 from edp_orchestrator.audit import run_lineage
 from edp_orchestrator.graph import Orchestrator, RunStatus
 from edp_orchestrator.signoff import SIGNED_MANIFEST, SignedRecord, SignOff, SignOffError, Verification
@@ -69,6 +82,19 @@ from edp_orchestrator.stubs import stub_blocks
 log = logging.getLogger(__name__)
 
 CONSOLE_DIST = Path(__file__).resolve().parents[3] / "console" / "dist"
+
+
+class ConsoleFiles(StaticFiles):
+    """The built console. Its page is checked with the server on every load, so a rebuilt console is seen
+    at once; the hashed scripts and styles it names can be cached."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 POLL_SECONDS = 0.2
 SAMPLE_SUFFIXES = {".dxf", ".dwg", ".pdf", ".step", ".stp", ".igs", ".iges", ".stl"}
 SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007)
@@ -77,6 +103,7 @@ FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
 FLOOR_PLAN_PACK = "residential"
 PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_report")
 FLOOR_PLAN_READ = "floor_plan_read"  # a floor-plan drawing read into a plan (phase C, OD-82)
+READING_BLOCK = "b2_interpretation"  # stops for the reading review when a run asks (edp_kit.readings)
 READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_report")
 FLOOR_PLAN_SAMPLE_PREFIX = "fp-"  # samples from edp_eval.synth.floorplans: the reading pipeline
 # The layout's own check of a brief in the chat, before any run: its locators are never stored.
@@ -94,6 +121,11 @@ class ReviewDecision(BaseModel):
     # The block whose review stop the reviewer saw. The console sends it; when it is left out, the
     # block stopped when the request arrives is used. A decision for an earlier stop is refused.
     block: str | None = None
+    # Reading review (edp_kit.readings): parameter id -> corrected value, in the drawing's units.
+    # Only with an approval of block 2's READING_REVIEW stop.
+    corrections: dict[str, float] = {}
+    # Reading review: features added, removed or changed (edp_kit.readings.parse_feature_edits).
+    features: list[dict] = []
 
 
 class BlockInfo(BaseModel):
@@ -420,6 +452,7 @@ class Console:
         data_class: DataClass = "client",
         domain_pack: str | None = None,
         pipeline: str | None = None,
+        review_readings: bool = False,
     ) -> StartedRun:
         if pipeline == FLOOR_PLAN_READ and self.reads is None:
             raise LookupError("the floor-plan reader (edp-floorplan) is not installed")
@@ -434,6 +467,8 @@ class Console:
         if pipeline == FLOOR_PLAN_READ:
             params["pipeline"] = FLOOR_PLAN_READ
             params["domain_pack"] = domain_pack or FLOOR_PLAN_PACK
+        elif review_readings:
+            params["review_readings"] = True  # block 2 stops for the reading review (edp_kit.readings)
         return self._launch(upload, params)
 
     def rerun(self, run_id: str, changes: dict[str, float]) -> StartedRun:
@@ -449,6 +484,19 @@ class Console:
         if not params.get("domain_pack"):
             raise OverrideError("changes need a run with a domain pack (blocks 4 to 8)")
         params["overrides"] = parse_overrides(changes)
+        # The readings were reviewed on the first run: block 2 applies the same corrections and
+        # does not ask again (edp_kit.readings).
+        params.pop("review_readings", None)
+        carried = self.corrections(run_id)
+        if carried:
+            params["corrections"] = carried
+        else:
+            params.pop("corrections", None)
+        edits = self.feature_edits(run_id)
+        if edits:
+            params["feature_edits"] = edits
+        else:
+            params.pop("feature_edits", None)
         return self._launch(self.uploads[run_id], params, parent=run_id)
 
     def _launch(self, upload: IngestResult, params: dict, parent: str | None = None) -> StartedRun:
@@ -560,17 +608,124 @@ class Console:
     def review(self, run_id: str, decision: ReviewDecision, block: str | None = None) -> None:
         """Apply a decision to the review stop of ``block`` (default: ``decision.block``). Two decisions
         queued for one stop cannot reach the next one: the orchestrator refuses the second, so a
-        second approval of block 6 never signs off block 8."""
+        second approval of block 6 never signs off block 8.
+
+        Corrections (a reading review) are checked here, before anything runs: ``CorrectionError``."""
         stop = block or decision.block
+        replace = None
+        if (decision.corrections or decision.features) and decision.decision == "approve":
+            replace = self._corrector(run_id, decision.corrections, decision.reviewer, decision.features)
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
             args=(
                 run_id,
-                lambda: self.orch(run_id).review(run_id, decision.decision, decision.reviewer, block=stop),
+                lambda: self.orch(run_id).review(
+                    run_id, decision.decision, decision.reviewer, block=stop, replace=replace
+                ),
             ),
             daemon=True,
         ).start()
+
+    def _reading_graph(self, run_id: str) -> tuple[dict, DesignGraph]:
+        """Block 2's design graph at a reading-review stop: its artifact entry and the graph."""
+        orch = self.orch(run_id)
+        values = orch.app.get_state(orch._config(run_id)).values or {}
+        last = (values.get("results") or [{}])[-1]
+        if last.get("block") != READING_BLOCK or not any(
+            f.get("code") == "READING_REVIEW" for f in last.get("flags") or []
+        ):
+            raise CorrectionError("corrections are made at block 2's reading review only")
+        graphs = [
+            a
+            for a in values.get("artifacts") or []
+            if a["block"] == READING_BLOCK and a["artifact"]["kind"] == "design_graph"
+        ]
+        if len(graphs) != 1:
+            raise CorrectionError("corrections need exactly one design graph in the run")
+        entry = graphs[0]
+        return entry, DesignGraph.model_validate_json(self.fabric.read(entry["artifact"]["uri"]))
+
+    def _locators(self, run_id: str) -> dict[str, SourceLocator]:
+        """The drawing's entities by handle (block 1's geometry), for features a reviewer adds."""
+        raw = self.artifact_json(run_id, "geometry")
+        if raw is None:
+            return {}
+        return {
+            e.locator.handle: e.locator for e in Geometry.model_validate(raw).entities if e.locator.handle
+        }
+
+    def _corrector(
+        self, run_id: str, raw: dict[str, float], reviewer: str, raw_features: list[dict] | None = None
+    ) -> Callable[[str, list[dict]], tuple[list[dict], dict]] | None:
+        """Check the corrections now; the returned callable writes the reviewed design graph."""
+        entry, graph = self._reading_graph(run_id)
+        changes = parse_corrections(graph, raw)
+        locators = self._locators(run_id) if raw_features else {}
+        edits = parse_feature_edits(graph, raw_features or None, set(locators))
+        check_corrections_kept(graph, changes, edits)
+        if not changes and not edits:
+            return None
+        nodes = {n.id: n for n in graph.nodes}
+
+        def replace(stopped: str, _artifacts: list[dict]) -> tuple[list[dict], dict]:
+            if stopped != READING_BLOCK:
+                raise CorrectionError("corrections are made at block 2's reading review only")
+            at = datetime.now(UTC).isoformat()
+            reviewed = apply_corrections(graph, changes, reviewer, at)
+            before = {n.id for n in reviewed.nodes}
+            reviewed = apply_feature_edits(reviewed, edits, reviewer, at, locators)
+            original = Artifact.model_validate(entry["artifact"])
+            with self.write_lock:
+                uri = self.fabric.write(
+                    run_id, READING_BLOCK, "design_graph-0.reviewed.json", reviewed.model_dump_json().encode()
+                )
+            art = original.model_copy(update={"uri": uri})
+            version = next((b.version for b in self.blocks if b.name == READING_BLOCK), "")
+            added = {
+                "block": READING_BLOCK,
+                "catalogue_id": self.catalogue.register(run_id, READING_BLOCK, version, art),
+                "artifact": art.model_dump(mode="json"),
+                "supersedes": original.uri,
+            }
+            details = {
+                "corrections": [
+                    {
+                        "id": k,
+                        "from": nodes[k].attributes.get("value"),
+                        "to": v,
+                        "unit": nodes[k].attributes.get("unit"),
+                    }
+                    for k, v in changes.items()
+                ],
+                "reviewed_uri": uri,
+            }
+            if edits:
+                # Kept as sent, so a re-run applies the same edits; ``result`` names what each made.
+                made = iter(n.id for n in reviewed.nodes if n.id not in before and n.kind == "feature")
+                details["features"] = [
+                    {**e, "result": next(made) if e["action"] != "remove" else e["id"]} for e in edits
+                ]
+            return [added], details
+
+        return replace
+
+    def feature_edits(self, run_id: str) -> list[dict]:
+        """Feature edits that hold for this run: carried from its parent, or made at its reading review."""
+        out: list[dict] = list(self.params.get(run_id, {}).get("feature_edits") or [])
+        for r in self.orch(run_id).status(run_id).reviews:
+            for e in r.get("features") or []:
+                edit = {k: v for k, v in e.items() if k != "result"}
+                out.append({**edit, "by": r.get("reviewer", ""), "at": r.get("at", "")})
+        return out
+
+    def corrections(self, run_id: str) -> dict[str, dict]:
+        """Corrections that hold for this run: carried from its parent, or made at its reading review."""
+        out: dict[str, dict] = dict(self.params.get(run_id, {}).get("corrections") or {})
+        for r in self.orch(run_id).status(run_id).reviews:
+            for c in r.get("corrections") or []:
+                out[c["id"]] = {"value": c["to"], "by": r.get("reviewer", ""), "at": r.get("at", "")}
+        return out
 
     def resume(self, run_id: str) -> None:
         """Continue a run that stopped mid-block (an error, or a server restart) from its checkpoint."""
@@ -805,7 +960,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
         return sorted(sample_files())
 
     @app.post("/api/runs/sample", response_model=StartedRun)
-    def run_sample(name: str, domain_pack: str | None = None) -> StartedRun:
+    def run_sample(name: str, domain_pack: str | None = None, review_readings: bool = False) -> StartedRun:
         path = sample_files().get(name)
         if path is None:
             raise HTTPException(status_code=404, detail=f"no sample drawing named {name!r}")
@@ -813,19 +968,31 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             domain_pack = "construction"  # construction golden set (edp_eval.synth.construction)
         pipeline = FLOOR_PLAN_READ if name.startswith(FLOOR_PLAN_SAMPLE_PREFIX) else None
         return console.start(
-            path.name, path.read_bytes(), data_class="synthetic", domain_pack=domain_pack, pipeline=pipeline
+            path.name,
+            path.read_bytes(),
+            data_class="synthetic",
+            domain_pack=domain_pack,
+            pipeline=pipeline,
+            review_readings=review_readings,
         )
 
     @app.post("/api/runs", response_model=StartedRun)
     async def run_upload(
-        file: UploadFile, domain_pack: str | None = None, pipeline: str | None = None
+        file: UploadFile,
+        domain_pack: str | None = None,
+        pipeline: str | None = None,
+        review_readings: bool = False,
     ) -> StartedRun:
         """Upload a drawing; ``pipeline=floor_plan_read`` reads a floor-plan DXF into a plan (phase C)."""
         if pipeline not in (None, FLOOR_PLAN_READ):
             raise HTTPException(status_code=422, detail=f"unknown pipeline {pipeline!r}")
         try:
             return console.start(
-                file.filename or "upload", await file.read(), domain_pack=domain_pack, pipeline=pipeline
+                file.filename or "upload",
+                await file.read(),
+                domain_pack=domain_pack,
+                pipeline=pipeline,
+                review_readings=review_readings,
             )
         except LookupError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -863,7 +1030,10 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
                 )
             if not decision.reviewer.strip():
                 raise HTTPException(status_code=422, detail="sign-off needs the reviewer (a role)")
-        console.review(run_id, decision, block=decision.block or stopped)
+        try:
+            console.review(run_id, decision, block=decision.block or stopped)
+        except CorrectionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"run_id": run_id, "decision": decision.decision}
 
     @app.get("/api/runs", response_model=list[RunSummary])
@@ -1081,7 +1251,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
     def design(run_id: str) -> list[DesignInfo]:
         """The design-chat turns that led to a floor-plan run, oldest first."""
         if run_id not in console.designs:
-            raise HTTPException(status_code=404, detail=f"run {run_id} is not a floor plan")
+            raise HTTPException(status_code=404, detail=f"run {run_id} was not designed through the chat")
         return console.design_history(run_id)
 
     @app.get("/api/runs/{run_id}/plan.dxf")
@@ -1122,7 +1292,7 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if CONSOLE_DIST.is_dir():
-        app.mount("/", StaticFiles(directory=CONSOLE_DIST, html=True), name="console")
+        app.mount("/", ConsoleFiles(directory=CONSOLE_DIST, html=True), name="console")
     return app
 
 
