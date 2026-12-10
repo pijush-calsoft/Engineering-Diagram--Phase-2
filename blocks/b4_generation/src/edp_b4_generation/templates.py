@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 from edp_contracts import SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph, DesignNode
+from edp_kit.readings import live_features
 
 PLATE_TEMPLATE_VERSION = "plate-0.1.0"
 BRACKET_TEMPLATE_VERSION = "bracket-0.1.0"
@@ -84,9 +85,7 @@ def _source(node: DesignNode) -> SourceLocator:
 
 
 def _features(graph: DesignGraph, kind: str) -> list[DesignNode]:
-    return sorted(
-        (n for n in graph.nodes if n.kind == "feature" and n.feature_type == kind), key=lambda n: n.id
-    )
+    return sorted((n for n in live_features(graph) if n.feature_type == kind), key=lambda n: n.id)
 
 
 def _children(graph: DesignGraph) -> dict[str, dict[str, DesignNode]]:

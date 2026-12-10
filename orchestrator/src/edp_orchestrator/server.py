@@ -56,6 +56,7 @@ from edp_contracts import Artifact, Block, SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION as PLAN_SCHEMA_VERSION
 from edp_contracts.artifacts.floor_plan import PlanBrief
+from edp_contracts.artifacts.geometry import Geometry
 from edp_contracts.registry import discover_blocks
 from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
 from edp_floorplan import LayoutError, PackError, design_turn, load_layout
@@ -67,7 +68,10 @@ from edp_kit import (
     InMemoryEventBus,
     OverrideError,
     apply_corrections,
+    apply_feature_edits,
+    check_corrections_kept,
     parse_corrections,
+    parse_feature_edits,
     parse_overrides,
 )
 from edp_orchestrator.audit import run_lineage
@@ -120,6 +124,8 @@ class ReviewDecision(BaseModel):
     # Reading review (edp_kit.readings): parameter id -> corrected value, in the drawing's units.
     # Only with an approval of block 2's READING_REVIEW stop.
     corrections: dict[str, float] = {}
+    # Reading review: features added, removed or changed (edp_kit.readings.parse_feature_edits).
+    features: list[dict] = []
 
 
 class BlockInfo(BaseModel):
@@ -486,6 +492,11 @@ class Console:
             params["corrections"] = carried
         else:
             params.pop("corrections", None)
+        edits = self.feature_edits(run_id)
+        if edits:
+            params["feature_edits"] = edits
+        else:
+            params.pop("feature_edits", None)
         return self._launch(self.uploads[run_id], params, parent=run_id)
 
     def _launch(self, upload: IngestResult, params: dict, parent: str | None = None) -> StartedRun:
@@ -602,8 +613,8 @@ class Console:
         Corrections (a reading review) are checked here, before anything runs: ``CorrectionError``."""
         stop = block or decision.block
         replace = None
-        if decision.corrections and decision.decision == "approve":
-            replace = self._corrector(run_id, decision.corrections, decision.reviewer)
+        if (decision.corrections or decision.features) and decision.decision == "approve":
+            replace = self._corrector(run_id, decision.corrections, decision.reviewer, decision.features)
         self.running.add(run_id)
         threading.Thread(
             target=self._work,
@@ -635,13 +646,25 @@ class Console:
         entry = graphs[0]
         return entry, DesignGraph.model_validate_json(self.fabric.read(entry["artifact"]["uri"]))
 
+    def _locators(self, run_id: str) -> dict[str, SourceLocator]:
+        """The drawing's entities by handle (block 1's geometry), for features a reviewer adds."""
+        raw = self.artifact_json(run_id, "geometry")
+        if raw is None:
+            return {}
+        return {
+            e.locator.handle: e.locator for e in Geometry.model_validate(raw).entities if e.locator.handle
+        }
+
     def _corrector(
-        self, run_id: str, raw: dict[str, float], reviewer: str
+        self, run_id: str, raw: dict[str, float], reviewer: str, raw_features: list[dict] | None = None
     ) -> Callable[[str, list[dict]], tuple[list[dict], dict]] | None:
         """Check the corrections now; the returned callable writes the reviewed design graph."""
         entry, graph = self._reading_graph(run_id)
         changes = parse_corrections(graph, raw)
-        if not changes:
+        locators = self._locators(run_id) if raw_features else {}
+        edits = parse_feature_edits(graph, raw_features or None, set(locators))
+        check_corrections_kept(graph, changes, edits)
+        if not changes and not edits:
             return None
         nodes = {n.id: n for n in graph.nodes}
 
@@ -650,6 +673,8 @@ class Console:
                 raise CorrectionError("corrections are made at block 2's reading review only")
             at = datetime.now(UTC).isoformat()
             reviewed = apply_corrections(graph, changes, reviewer, at)
+            before = {n.id for n in reviewed.nodes}
+            reviewed = apply_feature_edits(reviewed, edits, reviewer, at, locators)
             original = Artifact.model_validate(entry["artifact"])
             with self.write_lock:
                 uri = self.fabric.write(
@@ -675,9 +700,24 @@ class Console:
                 ],
                 "reviewed_uri": uri,
             }
+            if edits:
+                # Kept as sent, so a re-run applies the same edits; ``result`` names what each made.
+                made = iter(n.id for n in reviewed.nodes if n.id not in before and n.kind == "feature")
+                details["features"] = [
+                    {**e, "result": next(made) if e["action"] != "remove" else e["id"]} for e in edits
+                ]
             return [added], details
 
         return replace
+
+    def feature_edits(self, run_id: str) -> list[dict]:
+        """Feature edits that hold for this run: carried from its parent, or made at its reading review."""
+        out: list[dict] = list(self.params.get(run_id, {}).get("feature_edits") or [])
+        for r in self.orch(run_id).status(run_id).reviews:
+            for e in r.get("features") or []:
+                edit = {k: v for k, v in e.items() if k != "result"}
+                out.append({**edit, "by": r.get("reviewer", ""), "at": r.get("at", "")})
+        return out
 
     def corrections(self, run_id: str) -> dict[str, dict]:
         """Corrections that hold for this run: carried from its parent, or made at its reading review."""

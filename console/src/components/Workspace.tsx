@@ -36,6 +36,8 @@ type Props = {
   onSelect: (key: string, handles: Set<string>) => void;
   titleBlock: ReactNode;
   empty: ReactNode;
+  // Reading review: a reviewer adding a missed feature picks the entities that show it (handles).
+  picking?: { picked: Set<string>; onPick: (handle: string) => void } | null;
 };
 
 function arcPath(cx: number, cy: number, r: number, a0: number, a1: number): string {
@@ -126,7 +128,7 @@ function unionBox(bs: (number[] | null)[]): [number, number, number, number] | n
   return out;
 }
 
-export function Workspace({ geometry, graph, box, scan, traced, flagged, selectedKey, onSelect, titleBlock, empty }: Props) {
+export function Workspace({ geometry, graph, box, scan, traced, flagged, selectedKey, onSelect, titleBlock, empty, picking }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; view: View } | null>(null);
   const [layers, setLayers] = useState<Record<Layer, boolean>>({
@@ -160,7 +162,7 @@ export function Workspace({ geometry, graph, box, scan, traced, flagged, selecte
     const out: { node: DesignNode; label: string; bbox: [number, number, number, number]; handles: Set<string> }[] = [];
     const counts: Record<string, number> = {};
     for (const n of graph?.nodes ?? []) {
-      if (n.kind !== "feature") continue;
+      if (n.kind !== "feature" || n.attributes.removed) continue;
       const handles = new Set(n.sources.map((s) => s.handle).filter((h): h is string => !!h));
       const bbox = unionBox([...handles].map((h) => byHandle.get(h)?.locator.bbox ?? null));
       if (!bbox) continue;
@@ -224,6 +226,11 @@ export function Workspace({ geometry, graph, box, scan, traced, flagged, selecte
   const minLabel = view.w * MIN_LABEL_FRACTION;
 
   const onPointerDown = (ev: React.PointerEvent<SVGSVGElement>) => {
+    const pick = picking && (ev.target as Element).closest<SVGGElement>("[data-handle]")?.dataset.handle;
+    if (pick) {
+      picking.onPick(pick);
+      return;
+    }
     if ((ev.target as Element).closest(".feature-mark")) return;
     ev.currentTarget.setPointerCapture(ev.pointerId);
     drag.current = { x: ev.clientX, y: ev.clientY, view };
@@ -324,16 +331,36 @@ export function Workspace({ geometry, graph, box, scan, traced, flagged, selecte
           {geometry.entities.map((e, i) => {
             if (!layers[layerOf(e)]) return null;
             const handle = e.locator.handle ?? "";
-            const cls = [`ent ent-${e.kind}`, traced.has(handle) && "traced", layers.flags && flagged.has(handle) && "flagged"]
+            const picked = !!picking && picking.picked.has(handle);
+            const cls = [
+              `ent ent-${e.kind}`,
+              (traced.has(handle) || picked) && "traced",
+              layers.flags && flagged.has(handle) && "flagged",
+            ]
               .filter(Boolean)
               .join(" ");
+            const pickable = !!picking && !!handle && e.kind !== "text" && e.kind !== "dimension";
             return (
-              <g key={i} className={cls} onPointerEnter={() => setHover(`${describe(e)}, handle ${handle || "none"}`)} onPointerLeave={() => setHover(null)}>
+              <g
+                key={i}
+                className={cls}
+                data-handle={pickable ? handle : undefined}
+                onPointerEnter={() =>
+                  setHover(`${describe(e)}, handle ${handle || "none"}${pickable ? (picked ? ": click to unpick" : ": click to pick") : ""}`)
+                }
+                onPointerLeave={() => setHover(null)}
+              >
                 <EntityShape e={e} textHeight={textHeight} minLabel={minLabel} />
+                {pickable && (
+                  <g className="pick-target">
+                    <EntityShape e={e} textHeight={textHeight} minLabel={minLabel} />
+                  </g>
+                )}
               </g>
             );
           })}
           {layers.features &&
+            !picking &&
             features.map((f) => {
               const pad = textHeight * 0.6;
               const [x0, y0, x1, y1] = f.bbox;
@@ -358,7 +385,10 @@ export function Workspace({ geometry, graph, box, scan, traced, flagged, selecte
         </svg>
         {showTitle && <div className="ws-title">{titleBlock}</div>}
         <p className="ws-readout" aria-live="polite">
-          {hover ?? "Drag to pan, scroll to zoom. Select a value on the right, or a feature marker, to trace it."}
+          {hover ??
+            (picking
+              ? "Click the lines, arcs or circles that show the missed feature; click again to unpick."
+              : "Drag to pan, scroll to zoom. Select a value on the right, or a feature marker, to trace it.")}
         </p>
       </div>
     </div>

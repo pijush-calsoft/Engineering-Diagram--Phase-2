@@ -4,6 +4,7 @@ import type {
   CitedAnswer,
   DesignChatReply,
   DesignInfo,
+  FeatureEdit,
   LineageRecord,
   Mesh,
   QueueItem,
@@ -53,11 +54,12 @@ export const api = {
     reviewer: string,
     block?: string,
     corrections?: Record<string, number>,
+    features?: FeatureEdit[],
   ) =>
     fetch(`/api/runs/${id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, reviewer, block, corrections: corrections ?? {} }),
+      body: JSON.stringify({ decision, reviewer, block, corrections: corrections ?? {}, features: features ?? [] }),
     }).then((r) => json<unknown>(r)),
   chatStatus: () => fetch("/api/chat").then((r) => json<ChatStatus>(r)),
   chat: (id: string, question: string, history: { question: string; answer: string }[], signal?: AbortSignal) =>

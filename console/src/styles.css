@@ -654,6 +654,18 @@ button.layer[aria-pressed="true"] {
   font-weight: 650;
 }
 
+/* Reading review: picking the entities of a missed feature. A wide clear stroke is the hit area. */
+.ent .pick-target :is(line, circle, path, polyline) {
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: crosshair;
+}
+
+.ent[data-handle]:hover > :not(.pick-target) :is(line, circle, path, polyline),
+.ent[data-handle]:hover > :is(line, circle, path, polyline) {
+  stroke: var(--trace);
+}
+
 /* Title block: the sheet's run record, set like a drawing title block. */
 .title-block {
   margin: 0;
@@ -2456,4 +2468,57 @@ circle.env-hit:focus-visible {
 
 .reading-review .error-text {
   color: var(--redline);
+}
+
+/* Reading review: features kept, removed, changed or added. */
+.feature-review {
+  margin: 0.75rem 0;
+}
+
+.feature-review h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.feature-edits {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+}
+
+.feature-edits > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.feature-edits > li.is-changed {
+  background: var(--trace-wash);
+}
+
+.feature-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.feature-values label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.feature-values input {
+  width: 5.5rem;
+}
+
+.feature-draft {
+  border: 1px dashed var(--trace);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin: 0.4rem 0;
 }

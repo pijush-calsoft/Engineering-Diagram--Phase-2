@@ -106,7 +106,44 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         b.add(f"{key}.from", f"design_graph:/nodes/{i}/attributes/corrected_from_mm", "mm")
         b.ident(n["id"], a.get("corrected_by") or "")
         corrections.append((n["id"], key, a.get("corrected_by") or "a reviewer"))
-    holes = sorted(n["id"] for n in nodes if n["kind"] == "feature" and n.get("feature_type") == "hole")
+    # Features a person added, removed or changed at the reading review (edp_kit.readings).
+    feature_changes: list[str] = []
+    for n in nodes:
+        a = n["attributes"]
+        if n["kind"] != "feature":
+            continue
+        if a.get("removed") and not a.get("retyped_to"):
+            by = a.get("removed_by") or "a reviewer"
+            feature_changes.append(f"{n['id']} removed by {by}")
+        elif a.get("retyped_from") or a.get("added_by"):
+            by = a.get("added_by") or "a reviewer"
+            size = ""
+            if n["feature_type"] == "slot":
+                # The plate template cuts one slot, centred on the plate (edp_b4_generation.templates).
+                key = f"fc{len(feature_changes)}"
+                for name in ("length", "width"):
+                    b.add(
+                        f"{key}.{name}",
+                        f"design_graph:/nodes/{_pointer(nodes, n['id'] + '.' + name)}/attributes/value_mm",
+                        "mm",
+                    )
+                size = f", {{{key}.length}} x {{{key}.width}} mm, cut at the centre of the plate"
+            if a.get("retyped_from"):
+                b.ident(a["retyped_from"])
+                feature_changes.append(
+                    f"{a['retyped_from']}, read as a {a.get('retyped_from_type')}, "
+                    f"changed to a {n['feature_type']} ({n['id']}{size}) by {by}"
+                )
+            else:
+                feature_changes.append(f"{n['id']} ({'a ' + n['feature_type'] + size}) added by {by}")
+        else:
+            continue
+        b.ident(n["id"], by)
+    holes = sorted(
+        n["id"]
+        for n in nodes
+        if n["kind"] == "feature" and n.get("feature_type") == "hole" and not n["attributes"].get("removed")
+    )
     b.ident(*holes)
     # Holes grouped by diameter: they usually share one, but a corrected reading can differ.
     by_diameter: dict[float, list[tuple[str, int]]] = {}
@@ -205,6 +242,8 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
             )
             + "."
         )
+    if feature_changes:
+        correction_text += " Features changed at the reading review: " + "; ".join(feature_changes) + "."
     b.section(
         "inputs",
         "Plate {plate.length} x {plate.width} x {plate.thickness} mm"
@@ -223,7 +262,7 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         "model",
         "Editable CadQuery script generated from the design graph by template; every script parameter traces "
         "to a drawing dimension"
-        + (" or to a reading corrected at the reading review" if corrections else "")
+        + (" or to a reading corrected at the reading review" if corrections or feature_changes else "")
         + (f", and the script marks the changed {_and(changed)} as overridden" if changed else "")
         + ". Meshed with Gmsh into {mesh.elements} second-order tetrahedra (C3D10), "
         "element size {mesh.size_max} mm down to {mesh.size_min} mm, "
@@ -242,6 +281,12 @@ def compose_parts(run_id: str, store: RunStore, envelope_absent: str = NOT_BUILT
         flag_text.append(
             ("Readings were" if len(corrections) > 1 else "A reading was")
             + " corrected by a person: check that the drawing states the intended value "
+            "before this design is issued."
+        )
+    if feature_changes:
+        flag_text.append(
+            ("Features were" if len(feature_changes) > 1 else "A feature was")
+            + " added, removed or changed by a person: check that the drawing shows the intended features "
             "before this design is issued."
         )
     if illustrative:

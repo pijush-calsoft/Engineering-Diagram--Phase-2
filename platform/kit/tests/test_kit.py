@@ -146,3 +146,92 @@ def test_corrections_are_checked_and_keep_what_was_read():
         "hole1": {"readings": 1, "min": 0.7, "mean": 0.7},
         "part": {"readings": 1, "min": 1.0, "mean": 1.0},
     }
+
+
+def _feature_graph():
+    from edp_contracts.artifacts.design_graph import DesignEdge, DesignGraph, DesignNode
+    from edp_contracts.block import SourceLocator
+
+    def loc(h):
+        return SourceLocator(file_id="f", version="v", handle=h, confidence=0.7)
+
+    nodes, edges = [], []
+    for fid, handle in (("hole1", "C1"), ("hole2", "C2")):
+        nodes.append(DesignNode(id=fid, kind="feature", feature_type="hole", sources=[loc(handle)]))
+        for name, value in (("diameter", 1.0), ("x", 2.0), ("y", 3.0)):
+            nodes.append(
+                DesignNode(
+                    id=f"{fid}.{name}",
+                    kind="parameter",
+                    attributes={"name": name, "value": value, "unit": "in", "value_mm": value * 25.4},
+                    sources=[loc(handle)],
+                )
+            )
+            edges.append(DesignEdge(source=fid, target=f"{fid}.{name}", relation="has_parameter"))
+    return DesignGraph(nodes=nodes, edges=edges), {h: loc(h) for h in ("C1", "C2", "A9", "A10")}
+
+
+def test_feature_edits_add_remove_and_change_type_and_keep_the_record():
+    import pytest as _pt
+
+    from edp_kit import (
+        CorrectionError,
+        apply_feature_edits,
+        check_corrections_kept,
+        feature_changes,
+        live_features,
+        parse_feature_edits,
+    )
+
+    g, locators = _feature_graph()
+    handles = set(locators)
+    hole = {"diameter": 0.5, "x": 4.0, "y": 0.0}
+    for bad in (
+        "x",
+        [{"action": "move", "id": "hole1"}],
+        [{"action": "remove", "id": "hole9"}],
+        [{"action": "remove", "id": "hole1"}, {"action": "remove", "id": "hole1"}],
+        [{"action": "retype", "id": "hole1", "type": "hole", "values": hole}],  # already a hole
+        [{"action": "retype", "id": "hole1", "type": "pocket", "values": {}}],
+        [{"action": "retype", "id": "hole1", "type": "slot", "values": {"length": 1.0, "width": 2.0}}],
+        [{"action": "add", "type": "hole", "values": hole, "handles": []}],  # must be picked
+        [{"action": "add", "type": "hole", "values": hole, "handles": ["ZZ"]}],  # not on the drawing
+        [{"action": "add", "type": "hole", "values": hole, "handles": ["C1"]}],  # already hole1
+        [{"action": "add", "type": "hole", "values": {"diameter": 0.0, "x": 1, "y": 1}, "handles": ["A9"]}],
+        [{"action": "add", "type": "hole", "values": {"diameter": 1.0}, "handles": ["A9"]}],
+    ):
+        with _pt.raises(CorrectionError):
+            parse_feature_edits(g, bad, handles)
+    assert parse_feature_edits(g, None) == []
+    edits = parse_feature_edits(
+        g,
+        [
+            {"action": "remove", "id": "hole1"},
+            {"action": "retype", "id": "hole2", "type": "slot", "values": {"length": 2.0, "width": 0.5}},
+            {"action": "add", "type": "hole", "values": hole, "handles": ["A9", "A9"]},
+            {"action": "add", "type": "hole", "values": hole, "handles": ["C1"]},  # hole1 goes: allowed
+        ],
+        handles,
+    )
+    with _pt.raises(CorrectionError):
+        check_corrections_kept(g, {"hole1.diameter": 2.0}, edits)  # hole1 is removed in this review
+    out = apply_feature_edits(g, edits, "design lead", "t0", locators)
+    nodes = {n.id: n for n in out.nodes}
+    assert [f.id for f in live_features(out)] == ["slot1", "hole3", "hole4"]
+    assert (
+        nodes["hole1"].attributes["removed"]
+        and nodes["hole1"].attributes["removed_values"]["diameter"] == 1.0
+    )
+    assert "hole1.diameter" not in nodes and not any(e.source == "hole1" for e in out.edges)
+    assert nodes["hole2"].attributes["retyped_to"] == "slot1" and nodes["slot1"].sources[0].handle == "C2"
+    a = nodes["hole3.diameter"].attributes
+    assert (a["value"], a["unit"], a["value_mm"]) == (0.5, "in", _pt.approx(12.7))  # drawing units kept
+    assert a["association"] == "reviewed" and nodes["hole3"].sources[0].handle == "A9"
+    assert [s.handle for s in nodes["hole3"].sources] == ["A9"]  # picked twice, kept once
+    assert [(c["change"], c["id"]) for c in feature_changes(out)] == [
+        ("removed", "hole1"),
+        ("retyped", "slot1"),
+        ("added", "hole3"),
+        ("added", "hole4"),
+    ]
+    assert [f.id for f in live_features(g)] == ["hole1", "hole2"]  # the graph as read is unchanged

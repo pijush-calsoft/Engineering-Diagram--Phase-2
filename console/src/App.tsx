@@ -20,6 +20,7 @@ import type {
   ChatStatus,
   DesignGraph,
   Envelopes,
+  FeatureEdit,
   Flag,
   FloorPlan,
   Geometry,
@@ -130,6 +131,9 @@ export function App() {
   const [states, setStates] = useState<Record<string, BlockState>>({});
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [graph, setGraph] = useState<DesignGraph | null>(null);
+  // Reading review: the entities picked on the drawing for a missed feature (null when not picking).
+  const [pick, setPick] = useState<string[] | null>(null);
+  const togglePick = useCallback((h: string) => setPick((p) => (p ? (p.includes(h) ? p.filter((x) => x !== h) : [...p, h]) : p)), []);
   const [similar, setSimilar] = useState<SimilarParts | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -275,6 +279,7 @@ export function App() {
     setStates({});
     setGeometry(null);
     setGraph(null);
+    setPick(null);
     setSimilar(null);
     setScan(null);
     setSelection(null);
@@ -332,10 +337,15 @@ export function App() {
     if (runId) begin(() => api.rerun(runId, overrides));
   };
 
-  const review = async (decision: "approve" | "reject", reviewer: string, corrections?: Record<string, number>) => {
+  const review = async (
+    decision: "approve" | "reject",
+    reviewer: string,
+    corrections?: Record<string, number>,
+    features?: FeatureEdit[],
+  ) => {
     if (!runId) return;
     try {
-      await api.review(runId, decision, reviewer, view?.status.results.at(-1)?.block, corrections);
+      await api.review(runId, decision, reviewer, view?.status.results.at(-1)?.block, corrections, features);
       follow(runId);
     } catch (e) {
       setError((e as Error).message);
@@ -805,6 +815,7 @@ export function App() {
               onSelect={cite}
               titleBlock={titleBlock}
               empty={empty}
+              picking={pick ? { picked: new Set(pick), onPick: togglePick } : null}
             />
           )}
         </div>
@@ -880,6 +891,8 @@ export function App() {
               selection={selection}
               onSelect={setSelection}
               onReview={review}
+              pick={pick}
+              onPickChange={setPick}
             />
           </div>
           <div role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden={shownTab !== "check"} className="panel">

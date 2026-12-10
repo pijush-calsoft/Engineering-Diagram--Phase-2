@@ -263,3 +263,32 @@ def test_corrections_carried_from_an_earlier_run_are_applied(tmp_path):
     assert a["value"] == 6.5 and a["association"] == "reviewed" and a["corrected_by"] == "design lead"
     stale = _hole_run(fabric, {"corrections": {"hole9.diameter": {"value": 6.5}}})
     assert stale.status == "needs_review" and "BAD_CORRECTION" in {f.code for f in stale.flags}
+
+
+def test_feature_edits_carried_from_an_earlier_run_are_applied(tmp_path):
+    # Reading review: a feature read in error is removed, a missed one is added from the entities a
+    # person picked on the drawing; a re-run applies the same edits and notes them.
+    fabric = FabricStore(tmp_path)
+    first = DesignGraph.model_validate_json(fabric.read(_hole_run(fabric, {}).outputs[0].uri))
+    picked = next(n for n in first.nodes if n.id == "hole2").sources[0].handle
+    by = {"by": "design lead", "at": "2026-12-10T10:00:00+00:00"}
+    carried = [
+        {"action": "remove", "id": "hole2", **by},
+        {
+            "action": "add",
+            "type": "hole",
+            "values": {"diameter": 8.0, "x": 70.0, "y": 25.0},
+            "handles": [picked],
+            **by,
+        },
+    ]
+    result = _hole_run(fabric, {"feature_edits": carried})
+    assert result.status == "ok"  # carried edits are noted, not asked about again
+    codes = [f.code for f in result.flags if f.code.startswith("READING_FEATURE")]
+    assert codes == ["READING_FEATURE_REMOVED", "READING_FEATURE_ADDED"]
+    graph = DesignGraph.model_validate_json(fabric.read(result.outputs[0].uri))
+    nodes = {n.id: n for n in graph.nodes}
+    assert nodes["hole2"].attributes["removed_by"] == "design lead" and "hole2.diameter" not in nodes
+    assert nodes["hole3.diameter"].attributes["value"] == 8.0 and nodes["hole3"].sources[0].handle == picked
+    stale = _hole_run(fabric, {"feature_edits": [{"action": "remove", "id": "hole9", **by}]})
+    assert stale.status == "needs_review" and "BAD_CORRECTION" in {f.code for f in stale.flags}

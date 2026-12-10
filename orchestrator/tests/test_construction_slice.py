@@ -227,3 +227,92 @@ def test_reading_review_corrects_a_value_before_the_model_and_a_rerun_keeps_it(t
     uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "cad_script")
     script = c.get("/api/artifact", params={"uri": uri}).json()
     assert 24.0 in {p["value"] for p in script["parameters"] if p["name"].endswith("diameter")}
+
+
+def test_reading_review_adds_removes_and_changes_features_and_a_rerun_keeps_them(tmp_path):
+    # Reading review: a feature read in error is removed, one read as the wrong type is changed, and
+    # a missed one is added from the entities a person picks on the drawing (edp_kit.readings).
+    from fastapi.testclient import TestClient
+
+    from edp_orchestrator.server import Console, create_app
+
+    console = Console(tmp_path / "data")
+    c = TestClient(create_app(console))
+    upload = {"file": ("bp.dxf", small_base_plate_dxf())}
+    params = {"domain_pack": "construction", "review_readings": "true"}
+    first = c.post("/api/runs", params=params, files=upload).json()["run_id"]
+    view = wait_for(c, first)
+    graph_uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "design_graph")
+    graph = c.get("/api/artifact", params={"uri": graph_uri}).json()
+    holes = sorted(n["id"] for n in graph["nodes"] if n["kind"] == "feature")
+    gone, retyped, kept = holes[0], holes[1], holes[2:]
+    circle = next(n for n in graph["nodes"] if n["id"] == gone)["sources"][0]["handle"]
+    edits = [
+        {"action": "remove", "id": gone},
+        {"action": "retype", "id": retyped, "type": "slot", "values": {"length": 60, "width": 24}},
+        {"action": "add", "type": "hole", "values": {"diameter": 18, "x": 50, "y": 50}, "handles": [circle]},
+    ]
+
+    def review(body: dict) -> int:
+        return c.post(f"/api/runs/{first}/review", json={"reviewer": "design lead", **body}).status_code
+
+    assert (
+        review(
+            {
+                "decision": "approve",
+                "features": [
+                    {
+                        "action": "add",
+                        "type": "hole",
+                        "values": {"diameter": 18, "x": 1, "y": 1},
+                        "handles": [circle],
+                    }
+                ],
+            }
+        )
+        == 422
+    )  # already read
+    assert (
+        review(
+            {
+                "decision": "approve",
+                "features": [
+                    {
+                        "action": "add",
+                        "type": "hole",
+                        "values": {"diameter": 18, "x": 1, "y": 1},
+                        "handles": ["nope"],
+                    }
+                ],
+            }
+        )
+        == 422
+    )
+    assert review({"decision": "approve", "features": edits, "corrections": {f"{gone}.diameter": 20}}) == 422
+    assert review({"decision": "approve", "block": "b2_interpretation", "features": edits}) == 200
+    view = wait_for(c, first)
+    entry = next(r for r in view["status"]["reviews"] if r["block"] == "b2_interpretation")
+    added = f"hole{len(holes) + 1}"
+    assert [e["result"] for e in entry["features"]] == [gone, "slot1", added]
+    script_uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "cad_script")
+    script = c.get("/api/artifact", params={"uri": script_uri}).json()
+    names = {p["name"]: p for p in script["parameters"]}
+    assert {f"{h}_diameter" for h in (*kept, added)} <= set(names) and f"{gone}_diameter" not in names
+    assert (
+        names[f"{added}_diameter"]["value"] == 18.0
+        and names[f"{added}_diameter"]["source"]["handle"] == circle
+    )
+    assert names["slot_length"]["value"] == 60.0 and "slot2D" in script["code"]
+
+    second = c.post(f"/api/runs/{first}/rerun", json={"overrides": {"thickness": 30}}).json()["run_id"]
+    view = wait_for(c, second)
+    b2 = next(r for r in view["status"]["results"] if r["block"] == "b2_interpretation")
+    codes = [f["code"] for f in b2["flags"] if f["code"].startswith("READING_FEATURE")]
+    assert b2["status"] == "ok" and codes == [
+        "READING_FEATURE_REMOVED",
+        "READING_FEATURE_CHANGED",
+        "READING_FEATURE_ADDED",
+    ]
+    uri = next(a["uri"] for a in view["artifacts"] if a["kind"] == "cad_script")
+    names = {p["name"] for p in c.get("/api/artifact", params={"uri": uri}).json()["parameters"]}
+    assert f"{added}_diameter" in names and f"{gone}_diameter" not in names and "slot_length" in names

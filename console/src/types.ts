@@ -54,6 +54,12 @@ export type DesignNode = {
   sources: Locator[];
 };
 
+// Reading review: a feature added, removed or changed to another type (edp_kit.readings), drawing units.
+export type FeatureEdit =
+  | { action: "add"; type: string; values: Record<string, number>; handles: string[] }
+  | { action: "remove"; id: string }
+  | { action: "retype"; id: string; type: string; values: Record<string, number> };
+
 export type DesignGraph = {
   nodes: DesignNode[];
   edges: { source: string; target: string; relation: string }[];
