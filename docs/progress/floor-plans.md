@@ -15,6 +15,12 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | A | Design through chat: brief through the Model Gateway, deterministic layout, plan, DXF, 3D model, quantities, console design chat and plan views; each change a new run | **Built 2026-12-02** (scripted model only; live call refused for lack of account credit) |
 | B | Checks: room and layout rules (pack, illustrative until OD-80), slab check in CalculiX (OD-81), a fact-checked report with block 8's writers and sign-off | **Built 2026-12-02** (beams and walls not checked) |
 | C | Read floor-plan drawings (DXF, then PDF and scans) into a `floor_plan`, so phases A's views and B's checks apply to uploaded plans | **DXF built 2026-12-02** (OD-82); PDF and scans not started |
+| D1 | Components: the plan as a building graph, component by component, with subcomponents and links | **Built 2026-12-14** (OD-84) |
+| D2 | Dependencies and flows: what changes when a part changes; how people move through the plan; how load goes down to the ground (columns, beams, foundations inferred) | Not started |
+| D3 | Design and build order: a construction sequence from the dependency and load graphs | Not started |
+| D4 | Design intent: why each part is as it is, kept as constraints checked on every change | Not started |
+| D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | Not started |
+| D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | Not started |
 
 ## 1. Phase A (2026-12-02)
 
@@ -128,7 +134,37 @@ CalculiX (smallest margin 10.4; stairs not checked, by setting), 56 of 56 figure
 lineage (203 records) and OpenLineage, sign-off locks a copy that checks intact and refuses a second sign-off,
 upload of the plan's DXF reads the same plan, a non-DXF is refused (415), reject empties the review queue.
 
-### Pending
+## 4. Stage D1: components (2026-12-14, OD-84)
+
+Owner direction 2026-12-14: a proper engineering drawing platform for floor plans, component by component, with
+graph linkage, dependency and flow mapping, a design and build order, design intent, domain knowledge, and
+verification and validation. Staged D1 to D6 (table above); D1 is the base the others build on.
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Contract (additive): `building_graph`, schema 0.1.0: components (kind, name, level, parent, the plan element, sizes, sources), links (relation, attributes), issues | `contracts/src/edp_contracts/artifacts/building_graph.py`, `contracts/schemas/building_graph.schema.json` |
+| Builder: containment tree (building, outside, levels; rooms, walls and floor slab per level; solid parts and openings per wall; roof slab under the building); links `bounds`, `hosts`, `connects`, `lights`, `adjoins`, `opens_to`, `joins`, `rests_on`, `covers`, `rises_to`; junction kinds from the wall arms that meet (2 corner or inline, 3 tee, 4 cross); inconsistencies listed | `blocks/floorplan/src/edp_floorplan/components.py` |
+| `fp_design` and `fp_read` write the graph beside the plan, with counts in their metrics; inconsistencies give an info flag `COMPONENT_GRAPH_ISSUES` | `blocks/floorplan/src/edp_floorplan/block.py` |
+| Console: **Components** tab (tree, a card with sizes, links in plain words and sources, every name selects that part); the plan outlines the selected part and lightly its linked parts, walls can be clicked, and the plan turns to the part's level | `console/src/components/ComponentsPanel.tsx`, `FloorPlanView.tsx`, `App.tsx`, `types.ts`, `styles.css`, `polish.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_components.py` | 6 passed: every plan element one component, one tree ending at the building, sources kept; each wall's solid parts and openings add up to its length; bounds, connects, lights, adjoins, rests_on, covers and rises_to against the plan; four corners per level; the plan read back from its own drawing gives the same graph; a broken plan lists each inconsistency and keeps the graph |
+| Floor-plan, contract and console API tests | Passed with the new output |
+| Console, `fp-a-000.dxf` | 2 levels, 11 rooms, 35 walls (52 solid parts), 17 openings, 3 slabs, 238 links, no issues. Inside wall L0.W2: bounds Living room and Hall, hosts a door, carries the Level 1 slab, meets four outside wall pieces in tees; selecting it outlines it with its rooms and door. The Level 1 stair: bounded by four walls, reached through one door, comes up from the ground-floor stair; the plan turns to Level 1. No console errors |
+| `fp-b-001.dxf` (demo Act 4) | 1 level, 8 rooms, 23 walls (38 solid parts), 15 openings, 2 slabs, 169 links, no issues |
+
+### Limits
+
+- A slab rests on every wall of the level below; which walls bear load is stage D2's (OD-84).
+- No columns, beams, foundations or stair flights: the plan has none yet.
+- Inconsistencies are noted, not stopped on; stage D6 decides which stop a run.
+
+## Pending (all phases)
 
 - PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).
 - Beams, walls, bending, shear and long-term deflection (OD-81); the rules and loads of a chosen code (OD-80).

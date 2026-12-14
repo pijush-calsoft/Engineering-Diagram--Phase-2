@@ -379,6 +379,42 @@ export type FloorPlan = {
   drawing_handles: Record<string, string[]>;
 };
 
+// Stage D1 (OD-84): contracts/schemas building_graph. The plan's components, their containment tree (parent)
+// and the links between them.
+export type ComponentKind = "building" | "outside" | "level" | "room" | "wall" | "wall_segment" | "opening" | "slab";
+export type Relation =
+  | "contains"
+  | "bounds"
+  | "hosts"
+  | "connects"
+  | "lights"
+  | "adjoins"
+  | "opens_to"
+  | "joins"
+  | "rests_on"
+  | "covers"
+  | "rises_to";
+
+export type BuildingComponent = {
+  id: string;
+  kind: ComponentKind;
+  name: string;
+  level: number | null;
+  parent: string | null;
+  element: string | null;
+  attributes: Record<string, unknown>;
+  sources: Locator[];
+};
+
+export type BuildingLink = { source: string; target: string; relation: Relation; attributes: Record<string, unknown> };
+
+export type BuildingGraph = {
+  plan_uri: string | null;
+  components: BuildingComponent[];
+  links: BuildingLink[];
+  issues: { code: string; component: string; message: string }[];
+};
+
 export type DesignInfo = {
   title: string;
   request: string;

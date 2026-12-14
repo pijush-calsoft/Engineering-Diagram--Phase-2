@@ -4,6 +4,7 @@ slab checks and a signed-off report (phase B)."""
 from edp_floorplan.block import FloorPlanDesign, FloorPlanRead, plan_of
 from edp_floorplan.chat import DesignOutcome, DesignReply, Turn, design_turn
 from edp_floorplan.checks_blocks import FloorPlanChecks, PlanReport, SlabCheck
+from edp_floorplan.components import building_graph
 from edp_floorplan.drawing import write_dxf
 from edp_floorplan.layout import LayoutError, layout
 from edp_floorplan.model3d import plan_mesh
@@ -21,6 +22,7 @@ __all__ = [
     "PackError",
     "PlanReport",
     "SlabCheck",
+    "building_graph",
     "Turn",
     "design_turn",
     "layout",

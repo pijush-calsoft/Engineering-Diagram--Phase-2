@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import type { FloorPlan, PlanOpening, PlanWall, Point } from "../types";
+import type { BuildingGraph, FloorPlan, PlanOpening, PlanWall, Point } from "../types";
 
 // Floor-plan sheet (OD-79): the plan the layout made, one level at a time, drawn from the floor_plan
 // artifact in millimetres. Walls are cut at their openings; doors show their swing, windows their glass.
-// Clicking a room selects it (the Plan tab shows its row in the room schedule).
+// Clicking a room selects it (the Plan tab shows its row in the room schedule). Clicking a wall selects the
+// wall. With the building graph (stage D1), any selected component is outlined: the component itself in full,
+// the components linked to it lighter, so a wall shows the rooms it bounds and the openings it hosts.
 
 type Props = {
   plan: FloorPlan;
   selected: string | null;
-  onSelect: (roomId: string | null) => void;
+  onSelect: (id: string | null) => void;
+  graph?: BuildingGraph | null;
   titleBlock?: React.ReactNode;
 };
+
+type Mark = "strong" | "related";
 
 const ROOM_FILL: Record<string, string> = {
   living: "#f3efe4",
@@ -75,7 +80,7 @@ function centroid(poly: Point[]): Point {
   return [cx / (3 * a), cy / (3 * a)];
 }
 
-export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
+export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: Props) {
   const [level, setLevel] = useState(0);
   const [W, D] = plan.footprint;
   const lv = plan.levels.find((l) => l.index === level) ?? plan.levels[0];
@@ -89,11 +94,29 @@ export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
     return m;
   }, [plan]);
   const roomById = useMemo(() => new Map(plan.rooms.map((r) => [r.id, r])), [plan]);
-  // A room selected elsewhere (room schedule, audit trail) may be on another level: show its level.
+  const wallById = useMemo(() => new Map(plan.walls.map((w) => [w.id, w])), [plan]);
+  const openingById = useMemo(() => new Map(plan.openings.map((o) => [o.id, o])), [plan]);
+  const component = useMemo(() => new Map((graph?.components ?? []).map((c) => [c.id, c])), [graph]);
+  // The selected component and the components one link away (its parent and children aside, except a wall's
+  // openings and solid parts, which are what the wall is made of).
+  const marks = useMemo(() => {
+    const m = new Map<string, Mark>();
+    if (!selected) return m;
+    m.set(selected, "strong");
+    for (const l of graph?.links ?? []) {
+      const other = l.source === selected ? l.target : l.target === selected ? l.source : null;
+      if (!other || m.has(other)) continue;
+      if (l.relation === "contains" && component.get(selected)?.kind !== "wall") continue;
+      m.set(other, "related");
+    }
+    return m;
+  }, [selected, graph, component]);
+  // A component selected elsewhere (room schedule, component tree, audit trail) may be on another level: show it.
   useEffect(() => {
-    const room = selected ? roomById.get(selected) : undefined;
-    if (room) setLevel(room.level);
-  }, [selected, roomById]);
+    if (!selected) return;
+    const lvl = roomById.get(selected)?.level ?? component.get(selected)?.level;
+    if (lvl !== undefined && lvl !== null) setLevel(lvl);
+  }, [selected, roomById, component]);
   const margin = 1600;
   const text = Math.max(W, D) / 55;
 
@@ -119,9 +142,10 @@ export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
             <polygon
               key={r.id}
               points={r.polygon.map(P).join(" ")}
-              fill={selected === r.id ? "var(--trace-wash)" : ROOM_FILL[r.type] ?? "#f1f2f1"}
-              stroke={selected === r.id ? "var(--trace)" : "none"}
-              strokeWidth={selected === r.id ? text / 6 : 0}
+              fill={marks.has(r.id) ? "var(--trace-wash)" : ROOM_FILL[r.type] ?? "#f1f2f1"}
+              stroke={marks.has(r.id) ? "var(--trace)" : "none"}
+              strokeWidth={marks.get(r.id) === "strong" ? text / 6 : marks.has(r.id) ? text / 14 : 0}
+              strokeDasharray={marks.get(r.id) === "related" ? `${text / 3} ${text / 4}` : undefined}
               className="plan-room"
               onClick={() => onSelect(selected === r.id ? null : r.id)}
             >
@@ -134,7 +158,14 @@ export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
             const a = axis(w);
             const t = w.thickness / 2;
             return solidRuns(w, byWall.get(w.id) ?? []).map(([s0, s1], i) => (
-              <polygon key={`${w.id}-${i}`} points={[at(a, s0, -t), at(a, s1, -t), at(a, s1, t), at(a, s0, t)].map(P).join(" ")} />
+              <polygon
+                key={`${w.id}-${i}`}
+                className="plan-wall"
+                points={[at(a, s0, -t), at(a, s1, -t), at(a, s1, t), at(a, s0, t)].map(P).join(" ")}
+                onClick={() => onSelect(selected === w.id ? null : w.id)}
+              >
+                <title>{`${w.exterior ? "Outside" : "Inside"} wall ${w.id}: ${(a.len / 1000).toFixed(2)} m`}</title>
+              </polygon>
             ));
           })}
         </g>
@@ -175,6 +206,55 @@ export function FloorPlanView({ plan, selected, onSelect, titleBlock }: Props) {
               );
             }),
           )}
+        </g>
+        <g className="plan-marks" pointerEvents="none">
+          {[...marks].flatMap(([id, mark]) => {
+            const c = component.get(id);
+            const fill = "var(--trace)";
+            const opacity = mark === "strong" ? 0.85 : 0.4;
+            const band = (w: PlanWall, s0: number, s1: number, grow = 0) => {
+              const a = axis(w);
+              const t = w.thickness / 2 + grow;
+              return (
+                <polygon
+                  key={`${id}-band`}
+                  points={[at(a, s0, -t), at(a, s1, -t), at(a, s1, t), at(a, s0, t)].map(P).join(" ")}
+                  fill={fill}
+                  fillOpacity={opacity}
+                />
+              );
+            };
+            const wall = wallById.get(id);
+            if (wall && wall.level === lv.index) {
+              const ext = wall.exterior ? wall.thickness / 2 : 0;
+              return [band(wall, -ext, axis(wall).len + ext)];
+            }
+            if (c?.kind === "wall_segment" && c.element) {
+              const w = wallById.get(c.element);
+              if (w && w.level === lv.index) return [band(w, Number(c.attributes.from_mm), Number(c.attributes.to_mm))];
+            }
+            const o = openingById.get(id);
+            if (o && o.level === lv.index) {
+              const w = wallById.get(o.wall);
+              if (w) return [band(w, o.offset - o.width / 2, o.offset + o.width / 2, text / 5)];
+            }
+            if (c?.kind === "slab" && mark === "strong") {
+              return [
+                <rect
+                  key={`${id}-slab`}
+                  x={0}
+                  y={0}
+                  width={W}
+                  height={D}
+                  fill="none"
+                  stroke="var(--trace)"
+                  strokeWidth={text / 4}
+                  strokeDasharray={`${text} ${text / 2}`}
+                />,
+              ];
+            }
+            return [];
+          })}
         </g>
         <g className="plan-labels" fontSize={text} textAnchor="middle">
           {rooms.map((r) => {

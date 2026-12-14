@@ -1086,9 +1086,15 @@ body {
   }
 }
 
-/* Tabs: never narrower than a short label, so "Ask about it" stays on two lines at most. */
+/* Tabs: never narrower than a short label, so "Ask about it" stays on two lines at most. 4rem keeps four tabs
+   inside the 21rem panel; 4.75rem pushed the panel 11px past the window at 1024px wide. */
 .tabs button {
-  min-width: 4.75rem;
+  min-width: 4rem;
+}
+/* The floor-plan tabs (Design chat, Plan, Components, Audit trail) are short words: let them be narrower, so
+   all four fit the panel. */
+.tabs.plan-tabs button {
+  min-width: 3rem;
 }
 
 /* ---------- Colour pass: status reads at a glance, accents where the eye should go ---------- */

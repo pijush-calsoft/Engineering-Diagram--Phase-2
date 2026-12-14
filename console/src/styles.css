@@ -706,6 +706,7 @@ button.layer[aria-pressed="true"] {
 .side {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); /* the column, not the tab labels, sets the width */
   border-left: 1px solid var(--rule);
   min-height: 0;
 }
@@ -2521,4 +2522,96 @@ circle.env-hit:focus-visible {
   border-radius: 6px;
   padding: 0.5rem;
   margin: 0.4rem 0;
+}
+
+/* Components (stage D1): the building graph as a tree and a card of links. */
+.components-panel h2 {
+  margin-bottom: 4px;
+}
+.component-tree,
+.component-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.component-tree {
+  margin: 10px 0;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--line, #dfe3e2);
+  border-radius: 6px;
+  padding: 4px 0;
+}
+.component-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+}
+.component-row.on {
+  background: var(--trace-wash);
+}
+.component-twist {
+  width: 20px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  cursor: pointer;
+  padding: 0;
+}
+.component-name {
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: var(--ink);
+  font: inherit;
+}
+.component-row.on .component-name {
+  color: var(--trace);
+  font-weight: 600;
+}
+.component-card {
+  border: 1px solid var(--line, #dfe3e2);
+  border-left: 3px solid var(--trace);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.component-card h3 {
+  margin: 0 0 2px;
+}
+.component-attrs,
+.component-links {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.component-attrs > div,
+.component-links > div {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  gap: 8px;
+}
+.component-attrs dt,
+.component-links dt {
+  color: var(--graphite);
+}
+.component-attrs dd,
+.component-links dd {
+  margin: 0;
+}
+.plan-wall {
+  cursor: pointer;
+}
+.components-panel .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--trace);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

@@ -4,7 +4,9 @@ Outputs, all in the run's Fabric folder:
 
 - ``floor_plan``: walls, openings, rooms, slabs and levels, each with source locators;
 - ``dxf``: the dimensioned plan drawing, one plan per level (``drawing.py``);
-- ``plan_model``: the 3D model for the console viewer (``model3d.py``).
+- ``plan_model``: the 3D model for the console viewer (``model3d.py``);
+- ``building_graph``: the plan's components, what each is part of and how they are linked (``components.py``,
+  stage D1); ``fp_read`` writes one too.
 
 The run stops for a person's review when the brief carries assumptions the design chat made (values
 the person did not give) or the layout had to change something; otherwise it completes. Settings
@@ -17,7 +19,9 @@ import time
 from pathlib import Path
 
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag, SourceLocator
+from edp_contracts.artifacts.building_graph import SCHEMA_VERSION as GRAPH_SCHEMA_VERSION
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanBrief
+from edp_floorplan.components import building_graph, summary
 from edp_floorplan.drawing import write_dxf
 from edp_floorplan.layout import LayoutError, layout
 from edp_floorplan.model3d import plan_mesh
@@ -105,14 +109,17 @@ class FloorPlanDesign:
         dxf_uri = write(req.run_id, self.name, "plan.dxf", dxf)
         model_uri = write(req.run_id, self.name, "plan_model.json", mesh.model_dump_json().encode())
         sources = [source, pack.locator()]
+        graph_art, graph_metrics = self._graph(req, plan, plan_uri, sources, flags)
         outputs = [
             Artifact(kind="floor_plan", uri=plan_uri, schema_version=SCHEMA_VERSION, sources=sources),
             Artifact(kind="dxf", uri=dxf_uri, schema_version="file", sources=sources),
             Artifact(kind="plan_model", uri=model_uri, schema_version="mesh", sources=sources),
+            graph_art,
         ]
         stopping = [f for f in flags if f.severity != "info"]
         metrics = {
             "quantities": quantities(plan),
+            "components": graph_metrics,
             "pack": {"name": pack.path.parent.name, "sha256": pack.sha256, "illustrative": pack.illustrative},
             "seconds": round(time.perf_counter() - started, 4),
         }
@@ -123,6 +130,31 @@ class FloorPlanDesign:
             flags=flags,
             metrics=metrics,
         )
+
+    def _graph(
+        self,
+        req: BlockRequest,
+        plan: FloorPlan,
+        plan_uri: str,
+        sources: list[SourceLocator],
+        flags: list[Flag],
+    ) -> tuple[Artifact, dict]:
+        """The plan's building graph (stage D1): written beside the plan; what did not fit is noted."""
+        graph = building_graph(plan, plan_uri)
+        uri = self.store.write(req.run_id, self.name, "building_graph.json", graph.model_dump_json().encode())
+        if graph.issues:
+            shown = "; ".join(i.message for i in graph.issues[:5])
+            more = f" and {len(graph.issues) - 5} more" if len(graph.issues) > 5 else ""
+            flags.append(
+                Flag(
+                    code="COMPONENT_GRAPH_ISSUES",
+                    message=f"The component graph found {len(graph.issues)} inconsistencies in the plan: "
+                    f"{shown}{more}",
+                    severity="info",
+                )
+            )
+        art = Artifact(kind="building_graph", uri=uri, schema_version=GRAPH_SCHEMA_VERSION, sources=sources)
+        return art, summary(graph)
 
     def _failed(self, req: BlockRequest, code: str, message: str) -> BlockResult:
         return BlockResult(
@@ -195,6 +227,7 @@ class FloorPlanRead(FloorPlanDesign):
         plan_uri = write(req.run_id, self.name, "floor_plan.json", plan.model_dump_json().encode())
         model_uri = write(req.run_id, self.name, "plan_model.json", mesh.model_dump_json().encode())
         sources = [source, reading.locator(), layout_pack.locator()]
+        graph_art, graph_metrics = self._graph(req, plan, plan_uri, sources, flags)
         stopping = [f for f in flags if f.severity != "info"]
         return BlockResult(
             run_id=req.run_id,
@@ -202,11 +235,13 @@ class FloorPlanRead(FloorPlanDesign):
             outputs=[
                 Artifact(kind="floor_plan", uri=plan_uri, schema_version=SCHEMA_VERSION, sources=sources),
                 Artifact(kind="plan_model", uri=model_uri, schema_version="mesh", sources=sources),
+                graph_art,
             ],
             flags=flags,
             metrics={
                 "read": result.stats,
                 "quantities": quantities(plan),
+                "components": graph_metrics,
                 "reading_sha256": reading.sha256,
                 "seconds": round(time.perf_counter() - started, 4),
             },

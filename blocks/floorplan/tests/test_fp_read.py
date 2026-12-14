@@ -162,7 +162,7 @@ def test_read_block_writes_the_plan_and_stops_for_review():
     res = FloorPlanRead(store).run(BlockRequest(run_id="r1", inputs=[art]))
     assert res.status == "needs_review"  # heights are assumed
     kinds = {a.kind: a for a in res.outputs}
-    assert set(kinds) == {"floor_plan", "plan_model"}
+    assert set(kinds) == {"floor_plan", "plan_model", "building_graph"}
     plan = FloorPlan.model_validate_json(store.files[kinds["floor_plan"].uri])
     assert plan.drawing_handles and all(plan.drawing_handles[r.id] for r in plan.rooms)
     assert res.metrics["read"]["rooms"] == len(plan.rooms)
