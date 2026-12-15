@@ -415,6 +415,90 @@ export type BuildingGraph = {
   issues: { code: string; component: string; message: string }[];
 };
 
+// Stage D2 (OD-85): contracts/schemas building_flows. The load path down to inferred members, walking routes
+// from the entrance, and what depends on what.
+export type MemberKind = "strip_foundation" | "pad_foundation" | "beam" | "column" | "lintel";
+
+export type FlowMember = {
+  id: string;
+  kind: MemberKind;
+  name: string;
+  level: number | null;
+  points: Point[];
+  host: string | null;
+  reason: string;
+  attributes: Record<string, unknown>;
+  sources: Locator[];
+};
+
+export type PanelLoad = {
+  slab: string;
+  room: string;
+  span: "one_way" | "two_way" | "none";
+  area_m2: number;
+  q_kN_m2: number;
+  load_kN: number;
+  to: string;
+};
+
+export type ComponentLoad = { component: string; own_kN: number; received_kN: number; total_kN: number; kN_per_m: number | null };
+export type LoadTransfer = { source: string; target: string; load_kN: number; how: string };
+export type PlanRoute = { room: string; spaces: string[]; doors: string[]; distance_m: number; through_private: string[] };
+export type DependencyKind = "geometry" | "load" | "support" | "circulation" | "daylight";
+export type Dependency = { source: string; target: string; kind: DependencyKind; reason: string };
+
+export type BuildingFlows = {
+  plan_uri: string | null;
+  graph_uri: string | null;
+  members: FlowMember[];
+  panels: PanelLoad[];
+  loads: ComponentLoad[];
+  transfers: LoadTransfer[];
+  balance: { applied_kN: number; foundations_kN: number; ground_slab_kN: number; difference_kN: number };
+  routes: PlanRoute[];
+  door_use: Record<string, number>;
+  dependencies: Dependency[];
+  impact: Record<string, string[]>;
+  issues: { code: string; component: string; message: string }[];
+  assumptions: string[];
+  sources: Locator[];
+};
+
+// Stage D3 (OD-86): contracts/schemas build_sequence. The build order with a rough schedule, and the design
+// phases with the loops between them.
+export type BuildTaskKind = "set_out" | "foundation" | "ground_slab" | "wall" | "column" | "beam" | "lintel" | "slab" | "opening" | "fit_out";
+export type BuildAfter = { task: string; reason: string; kind: "support" | "convention"; lag_days: number };
+export type BuildTask = {
+  id: string;
+  kind: BuildTaskKind;
+  name: string;
+  part: string | null;
+  level: number | null;
+  stage: string;
+  step: number;
+  after: BuildAfter[];
+  quantity: number | null;
+  unit: string | null;
+  duration_days: number;
+  start_day: number;
+  finish_day: number;
+  float_days: number;
+  critical: boolean;
+};
+export type BuildStage = { id: string; name: string; order: number; tasks: number; start_day: number; finish_day: number };
+export type DesignPhase = { id: string; name: string; order: number; decides: string; components: string[] };
+export type DesignLoop = { source_phase: string; target_phase: string; count: number; kinds: string[]; example: string; meaning: string };
+export type BuildSequence = {
+  tasks: BuildTask[];
+  stages: BuildStage[];
+  total_days: number;
+  critical_path: string[];
+  design_phases: DesignPhase[];
+  design_loops: DesignLoop[];
+  issues: { code: string; component: string; message: string }[];
+  assumptions: string[];
+};
+
 export type DesignInfo = {
   title: string;
   request: string;
@@ -465,3 +549,39 @@ export type SlabPanel = {
 };
 
 export type SlabChecks = { pack: string; illustrative: boolean; panels: SlabPanel[]; skipped: string[] };
+
+// Stage D4 (OD-87): design intent, kept as checks and checked again on every change.
+export type IntentKind = "requirement" | "rule" | "function" | "structure";
+export type IntentStatus = "holds" | "broken" | "unchecked";
+export type IntentVerdict = "kept" | "broken" | "changed_by_request" | "dropped_by_request" | "gone" | "new";
+
+export interface Intent {
+  id: string;
+  kind: IntentKind;
+  origin: "brief" | "pack" | "plan";
+  statement: string;
+  why: string;
+  parts: string[];
+  check: { type: string; params: Record<string, unknown> };
+  status: IntentStatus;
+  expected: string;
+  measured: string;
+  source: Locator | null;
+}
+
+export interface IntentChange {
+  intent: string;
+  statement: string;
+  verdict: IntentVerdict;
+  before: string;
+  after: string;
+  note: string;
+}
+
+export interface DesignIntent {
+  schema_version: string;
+  plan_uri: string | null;
+  previous_uri: string | null;
+  intents: Intent[];
+  changes: IntentChange[];
+}

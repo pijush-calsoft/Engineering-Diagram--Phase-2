@@ -16,9 +16,9 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | B | Checks: room and layout rules (pack, illustrative until OD-80), slab check in CalculiX (OD-81), a fact-checked report with block 8's writers and sign-off | **Built 2026-12-02** (beams and walls not checked) |
 | C | Read floor-plan drawings (DXF, then PDF and scans) into a `floor_plan`, so phases A's views and B's checks apply to uploaded plans | **DXF built 2026-12-02** (OD-82); PDF and scans not started |
 | D1 | Components: the plan as a building graph, component by component, with subcomponents and links | **Built 2026-12-14** (OD-84) |
-| D2 | Dependencies and flows: what changes when a part changes; how people move through the plan; how load goes down to the ground (columns, beams, foundations inferred) | Not started |
-| D3 | Design and build order: a construction sequence from the dependency and load graphs | Not started |
-| D4 | Design intent: why each part is as it is, kept as constraints checked on every change | Not started |
+| D2 | Dependencies and flows: what changes when a part changes; how people move through the plan; how load goes down to the ground (columns, beams, foundations inferred) | **Built 2026-12-14** (OD-85) |
+| D3 | Design and build order: a construction sequence from the dependency and load graphs | **Built 2026-12-14** (OD-86) |
+| D4 | Design intent: why each part is as it is, kept as constraints checked on every change | **Built 2026-12-14** (OD-87) |
 | D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | Not started |
 | D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | Not started |
 
@@ -160,9 +160,93 @@ verification and validation. Staged D1 to D6 (table above); D1 is the base the o
 
 ### Limits
 
-- A slab rests on every wall of the level below; which walls bear load is stage D2's (OD-84).
-- No columns, beams, foundations or stair flights: the plan has none yet.
+- A slab `rests_on` every wall of the level below: that link is geometry. Which walls carry how much is stage D2's load path (§5).
+- No stair flights in the graph; D2 infers beams, columns and foundations in its own artifact, not as graph components.
 - Inconsistencies are noted, not stopped on; stage D6 decides which stop a run.
+
+## 5. Stage D2: load path, routes and dependencies (2026-12-14, OD-85)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Contract (additive): `building_flows`, schema 0.1.0: inferred members, slab panels, loads per part, load transfers, the load balance, routes, door use, dependencies, impact, notes and assumptions | `contracts/src/edp_contracts/artifacts/building_flows.py`, `contracts/schemas/building_flows.schema.json` |
+| Load path, top storey down: each room's slab panel (self weight, finishes, imposed load from `structure.json`) goes one way to its two long walls when the room is at least twice as long as wide, else two ways (triangles on the short walls, trapezoids on the long); a room edge with walls along under half of it gets a beam; each wall's own weight and load go to the walls under it, or to a beam when under 90 % of it has wall below; a beam end with no wall under it gets a column, carried down to a wall or a pad foundation; ground-floor walls stand on strip foundations; a lintel over every opening; applied load checked against the foundations | `blocks/floorplan/src/edp_floorplan/flows.py` |
+| Routes: door to door across rooms from the entrance, open links between room centres, a stair adding the pack's flight length; a route avoids bedrooms, bathrooms and WCs where another way exists; unreachable rooms, routes that must pass a private room and routes over a placeholder 30 m are noted; how many routes use each door | `flows.py` |
+| Dependencies: from the graph (a wall sets its rooms' edges and hosts its openings, walls that meet, a door is a way into its rooms, a window lights its room, a room sets a slab span, stairs) and from the flows (load and support along every transfer, doors and rooms on each route, a lintel for its opening); impact: a part's direct dependants, then everything further down the load path | `flows.py` |
+| Pack file `flows.json` (illustrative): masonry density, one-way ratio, edge and wall-support shares, footing and pad drawing sizes, lintel bearing, private room types, stair flight length, the route note | `domain_packs/residential/flows.json` |
+| `fp_design` and `fp_read` write the flows beside the graph with a summary in their metrics; notes give an info flag `FLOW_NOTES`; without `flows.json` or `structure.json` the run says `FLOWS_SKIPPED` | `blocks/floorplan/src/edp_floorplan/block.py` |
+| Console: the Components tab has three views. **Parts** (the D1 tree). **Loads**: the balance, where the load path needed help, inferred members, walls by load per metre, the assumptions. **Routes**: every room's route and distance, notes, the busiest doors. The plan draws beams, columns, footings and pads in Loads, and the selected room's route in Routes. Each card adds the part's load, what it carries and where it passes it, its route from the entrance, and what a change to it reaches. Rooms with the same name on two levels are named with their level | `console/src/components/FlowsViews.tsx`, `ComponentsPanel.tsx`, `FloorPlanView.tsx`, `App.tsx`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_flows.py` | 8 passed: applied load equals what reaches the foundations and every wall, beam, column and slab passes on exactly what it holds; each ground wall's footing carries its whole load; a lintel over each opening; one-way and two-way spans by the 2:1 ratio, the floor over the stair left open, the roof lighter than a floor; an upper wall with no wall under it stands on a beam, and with that beam's walls taken away columns carry it to pad foundations in balance; every room reached from the entrance through doors that join its route's spaces, upstairs by the stair; private rooms named when no route avoids them, a room with no door unreachable; impact of the roof reaches the walls under it and their footings; a read plan gives the same flows as its design; the block writes the flows, or says `FLOWS_SKIPPED` without `flows.json` |
+| Console, `fp-a-000.dxf` | 3477 kN from walls, floors and roof reaches the foundations as 3477 kN; the ground slab puts 980 kN on the ground. Two upper walls (L1.W15, L1.W16) have no wall under them: beams B1 (81.8 kN, half to L0.W1 and half to L0.W2) and B2. 16 strip foundations drawn as dashed footings. Routes: living room 6.5 m straight in; upstairs bathroom 32.0 m by the stair and the upper hall, drawn on Level 1; two upstairs routes over the 30 m note. No console errors |
+| `fp-b-001.dxf` (demo Act 4) | 1327 kN in balance, 23 strip foundations, 15 lintels, no beams or columns, 8 routes (longest 11.2 m), no notes |
+
+### Limits
+
+- A first screen, not a design: characteristic loads, rooms as their bounding rectangles, no continuity over supports, beam and column self weight left out, a beam's load split evenly between its ends, no wind or other lateral load.
+- Every `flows.json` value is illustrative (OD-80), including masonry density and footing sizes; the 30 m route note is not an escape-distance rule.
+- Members are inferred, not designed: no sizes beyond drawing sizes, no checks on them (OD-81).
+- Routes run room centre and door centre in straight lines; furniture and door swings are not considered.
+
+## 6. Stage D3: design and build order (2026-12-14, OD-86)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Contract (additive): `build_sequence`, schema 0.1.0: tasks (part, stage, step, what each comes after and why, quantity, duration, start, finish, float, critical), stages, total days, critical path, design phases, design loops, notes, assumptions | `contracts/src/edp_contracts/artifacts/build_sequence.py`, `contracts/schemas/build_sequence.schema.json` |
+| Build order: one task per part; each after whatever carries its load (the stage D2 transfers read upwards) and after the pack's site conventions, each of which can be turned off (ground slab after the foundations; walls and columns on their floor slab; a slab after the lintels in the walls under it; doors and windows once the roof is on; fit-out once a room's walls, doors, windows and the slab over it are in); curing waits after slabs and foundations; a loop is reported and broken | `blocks/floorplan/src/edp_floorplan/sequence.py` |
+| Schedule: durations from quantities (m, m²) over placeholder rates; earliest start and finish with a crew for every task that can start; latest finish, float and the critical path; stages (setting out, foundations, ground slab, each storey's walls and columns and the slab over it, doors and windows, fit-out) checked against the links | `sequence.py` |
+| Design order: six conventional phases (spaces, enclosure, openings, floors and roof, load path, foundations), each with what it decides and its components; loops where a later phase's dependencies send the design back to an earlier one, counted with an example | `sequence.py` |
+| Pack file `sequence.json` (illustrative): conventions, curing waits, output rates | `domain_packs/residential/sequence.json` |
+| `fp_design` and `fp_read` write it beside the flows with a summary in their metrics; notes give `SEQUENCE_NOTES`; without `sequence.json` the run says `SEQUENCE_SKIPPED` and keeps the flows | `blocks/floorplan/src/edp_floorplan/block.py` |
+| Console: **Build** view in the Components tab: a day slider (the plan draws what is not yet built faintly, members included), stages with their tasks and days, the critical path, the design phases and loops, the assumptions; every card gains a **Built** section (stage, days, float, what it waits for and why, with curing waits) | `console/src/components/BuildView.tsx`, `ComponentsPanel.tsx`, `FlowsViews.tsx`, `FloorPlanView.tsx`, `App.tsx`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_sequence.py` | 7 passed: every wall, opening, room, slab and inferred member built by one task, each after the parts that carry it (earlier step, finished before it starts); every task starts after each predecessor's finish plus its curing wait, float zero exactly on critical tasks, the critical path linked from setting out to the last finish; stages in site order with no task waiting on a later stage; the ground slab after every foundation, upper walls on their slab with a 7-day wait, doors after the roof, rooms after their walls; turning off "openings after roof" lets doors start sooner; every part in one design phase, loops only backwards, floors to enclosure by load; a made-up loop reported with every task still placed; a read plan gives the same order; the block writes it, or says `SEQUENCE_SKIPPED` |
+| Console, `fp-a-000.dxf` | 102 tasks in 9 stages, about 44.4 days. Critical path: setting out, the strip foundation under L0.W1, ground slab, L0.W2, its door lintel, Level 1 slab, L1.W3, its lintel, roof, door L0.D3, living-room fit-out. At day 20: 44 of 102 tasks done, the Level 1 slab under way, every Level 1 wall drawn faint. Outside wall L0.W1's card: built days 15.6 to 18.2, after its footing (3 days to cure) and the ground slab (7 days). No console errors |
+| `fp-b-001.dxf` (demo Act 4) | 87 tasks in 7 stages, about 23.4 days, no notes |
+
+### Limits
+
+- An order, not a programme: placeholder rates and curing waits, unlimited crews, no weather, procurement, inspections or services (OD-80).
+- Each wall is one task (no lifts or courses); a lintel is set after its whole wall; beams under walls above are cast with the storey under them.
+- Design phases are a convention to show loops; edits are not yet held to them (stage D4, design intent).
+
+## 7. Stage D4: design intent (2026-12-14, OD-87)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Contract (additive): `design_intent`, schema 0.1.0: intents (statement, reason, origin, kind, the parts it is about, a check with its parameters, whether it holds here, expected and measured, the brief row or pack setting it comes from) and, for a change, what became of the earlier plan's intents | `contracts/src/edp_contracts/artifacts/design_intent.py`, `contracts/schemas/design_intent.schema.json` |
+| Intents from **the brief** (footprint, storeys, each room asked for, its area, fixed width or depth, side), **the pack's rules** (least area and width, door widths, daylight) and **the plan as it stands** (every room reached from the entrance, without passing through a private room; the stair rising to the storey above; each upper wall on the wall under it; no more walls on beams than now; no columns; load in balance). Checks name parts as a person would, so they survive a new layout | `blocks/floorplan/src/edp_floorplan/intent.py` |
+| Change check: each intent the earlier plan kept, run on the new plan: kept, broken, changed or dropped by the request, gone (with why), new | `intent.py` (`compare`) |
+| `fp_design` and `fp_read` write it with a summary in their metrics; a broken intent stops the run (`INTENT_BROKEN`, review); intents the plan does not meet are noted (`INTENTS_NOT_MET`); an unreadable earlier intent is noted (`PREVIOUS_INTENT_UNREAD`) | `blocks/floorplan/src/edp_floorplan/block.py` |
+| The design chat passes the earlier run's intent to the run it starts (`previous_intent`) | `orchestrator/src/edp_orchestrator/server.py` |
+| Console: **Intent** view in the Components tab (against the earlier plan; every intent by source, those not holding first, each selecting its part); a **Meant to** section on every card; plain titles for the three flags | `console/src/components/IntentView.tsx`, `ComponentsPanel.tsx`, `FlowsViews.tsx`, `PlanPanel.tsx`, `App.tsx`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_intent.py` | 7 passed: intents from all three sources, traced to the brief row or pack setting, all holding on the plan they came from; a wall over a wall named by the rooms it separates; a house 1 m wider keeps every intent but the footprint (changed as asked); facing the living room north breaks its area (39.8 to 25.6 m²) and marks its side changed as asked; 8 m wide breaks the dining room's least area; a third bedroom upstairs puts a second wall on a beam; dropping the WC marks it dropped as asked and what was about it gone, nothing broken; only intents that held are carried into a change; a read plan keeps every rule and plan intent; the block stops on a broken intent and goes on, saying so, when the earlier intent cannot be read |
+| `orchestrator/tests/test_console_floorplan.py` | The design-chat change gets the first run's intent: the kitchen's room kept, its new fixed width new |
+| Console, a design and a design-chat change with a stand-in model (living room to the north, a third bedroom) | The change stopped for review, titled "Breaks what the earlier plan kept": the living room's 32 m² (39.8 to 24.4 m²) and a second wall on a beam. Intent view: 79 intents, 78 hold; 2 broken, 1 changed as asked, 1 no longer applies, 11 new, 66 kept. Selecting the living-room intent selects the room on the plan; its card lists 8 intents with their reasons. No console errors |
+
+### Limits
+
+- Intents change only through the brief; a person cannot yet add, waive or edit one directly, and the plan's own intents bind without a person confirming them.
+- A room is matched by its name and storey: renaming a room, or moving it to another storey, reads as one dropped and one new.
+- Only the design chat passes an earlier intent; a re-read of a corrected drawing is not yet compared with the earlier reading.
 
 ## Pending (all phases)
 

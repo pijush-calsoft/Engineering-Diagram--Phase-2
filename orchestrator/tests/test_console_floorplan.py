@@ -143,6 +143,14 @@ def test_chat_creates_a_plan_then_an_edit_is_a_new_run(env, tmp_path):
     kitchen = next(r for r in plan2.json()["rooms"] if r["name"] == "Kitchen")
     xs = [p[0] for p in kitchen["polygon"]]
     assert max(xs) - min(xs) == pytest.approx(4000.0)
+    # The new plan was checked against what the first meant to keep (stage D4): the kitchen's width changed
+    # because it was asked for.
+    first_intent = {a["kind"]: a["uri"] for a in view["artifacts"]}["design_intent"]
+    intent_uri2 = {a["kind"]: a["uri"] for a in view2["artifacts"]}["design_intent"]
+    intent2 = c.get("/api/artifact", params={"uri": intent_uri2}).json()
+    assert intent2["previous_uri"] == first_intent
+    verdicts = {ch["intent"]: ch["verdict"] for ch in intent2["changes"]}
+    assert verdicts["width:Kitchen@0"] == "new" and verdicts["exists:Kitchen@0"] == "kept"
     history = c.get(f"/api/runs/{second['run_id']}/design").json()
     assert [t["request"] for t in history] == ["a 2-bed flat", "make the kitchen 4 m wide"]
     # The first plan is unchanged and both survive a restart.

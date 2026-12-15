@@ -1,13 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BuildingComponent, BuildingGraph, BuildingLink, ComponentKind, Relation } from "../types";
+import type { BuildSequence, BuildingComponent, DesignIntent, BuildingFlows, BuildingGraph, BuildingLink, ComponentKind, Relation } from "../types";
+import { BuildSection, BuildView } from "./BuildView";
+import { IntentSection, IntentView } from "./IntentView";
+import { FlowSections, LoadsView, MemberCard, RoutesView, ViewSwitch, type PartsView } from "./FlowsViews";
 
 // Components (stage D1, OD-84): the plan as a building graph. The tree shows what each component is part of
 // (building, levels, walls with their solid parts and openings, rooms, slabs); the card under it shows the
 // selected component's sizes, its links in plain words and where it came from. Every name in the card is a
-// button that selects that component, so the links can be followed across the plan.
+// button that selects that component, so the links can be followed across the plan. With the plan's flows
+// (stage D2, OD-85) two more views sit beside the tree, Loads and Routes, and the card adds the part's load,
+// its route from the entrance and what a change to it reaches.
 
 type Props = {
   graph: BuildingGraph | null;
+  flows?: BuildingFlows | null;
+  sequence?: BuildSequence | null;
+  intent?: DesignIntent | null;
+  buildDay?: number;
+  onBuildDay?: (d: number) => void;
+  view?: PartsView;
+  onView?: (v: PartsView) => void;
   selected: string | null;
   onSelect: (id: string | null) => void;
 };
@@ -44,7 +56,7 @@ const PHRASE: Record<Relation, [string, string]> = {
   adjoins: ["Next to", "Next to"],
   opens_to: ["Open to", "Open to"],
   joins: ["Meets", "Meets"],
-  rests_on: ["Rests on", "Carries"],
+  rests_on: ["Sits on", "Under"],
   covers: ["Covers", "Covered by"],
   rises_to: ["Stair rises to", "Stair comes up from"],
 };
@@ -76,8 +88,22 @@ function sortKey(c: BuildingComponent): string {
   return `${k < 0 ? 9 : k}-${c.id.replace(/\d+/g, (d) => d.padStart(4, "0"))}`;
 }
 
-export function ComponentsPanel({ graph, selected, onSelect }: Props) {
+export function ComponentsPanel({ graph, flows, sequence, intent, buildDay = 0, onBuildDay, view = "parts", onView, selected, onSelect }: Props) {
   const byId = useMemo(() => new Map((graph?.components ?? []).map((c) => [c.id, c])), [graph]);
+  const members = useMemo(() => new Map((flows?.members ?? []).map((m) => [m.id, m])), [flows]);
+  // A name used on more than one level (each floor's "Stair" or "Hall") is given with its level.
+  const repeated = useMemo(() => {
+    const levels = new Map<string, Set<number>>();
+    for (const c of graph?.components ?? [])
+      if (c.level !== null) levels.set(c.name, new Set([...(levels.get(c.name) ?? []), c.level]));
+    return new Set([...levels].filter(([, l]) => l.size > 1).map(([n]) => n));
+  }, [graph]);
+  const name = (id: string) => {
+    const c = byId.get(id);
+    if (c && c.level !== null && repeated.has(c.name)) return `${c.name}, ${byId.get(`L${c.level}`)?.name ?? `level ${c.level}`}`;
+    return c?.name ?? members.get(id)?.name ?? id;
+  };
+  const pick = (id: string) => onSelect(id);
   const children = useMemo(() => {
     const m = new Map<string, BuildingComponent[]>();
     for (const c of graph?.components ?? []) if (c.parent) m.set(c.parent, [...(m.get(c.parent) ?? []), c]);
@@ -131,9 +157,41 @@ export function ComponentsPanel({ graph, selected, onSelect }: Props) {
     );
   };
 
+  const shown =
+    view === "build" ? (sequence ? view : "parts") : view === "intent" ? (intent ? view : "parts") : flows ? view : "parts";
+  const member = selected ? members.get(selected) : undefined;
+  const card =
+    selected && byId.get(selected) ? (
+      <ComponentCard
+        c={byId.get(selected)!}
+        graph={graph}
+        byId={byId}
+        onSelect={onSelect}
+        flows={flows ?? null}
+        sequence={sequence ?? null}
+        intent={intent ?? null}
+        name={name}
+      />
+    ) : member && flows ? (
+      <MemberCard m={member} flows={flows} name={name} onSelect={pick}>
+        {sequence && <BuildSection part={member.id} seq={sequence} name={name} onSelect={pick} />}
+        {intent && <IntentSection part={member.id} di={intent} />}
+      </MemberCard>
+    ) : null;
+
   return (
     <div className="components-panel">
       <h2>Components</h2>
+      {onView && <ViewSwitch view={shown} onView={onView} hasFlows={!!flows} hasSequence={!!sequence} hasIntent={!!intent} />}
+      {shown === "loads" && flows && <LoadsView flows={flows} name={name} selected={selected} onSelect={pick} />}
+      {shown === "routes" && flows && <RoutesView flows={flows} name={name} selected={selected} onSelect={pick} />}
+      {shown === "build" && sequence && (
+        <BuildView seq={sequence} name={name} selected={selected} onSelect={pick} buildDay={buildDay} onBuildDay={onBuildDay ?? (() => {})} />
+      )}
+      {shown === "intent" && intent && <IntentView di={intent} onSelect={pick} />}
+      {shown !== "parts" && card}
+      {shown === "parts" && (
+        <>
       <p className="quiet">
         {(["level", "room", "wall", "wall_segment", "opening", "slab"] as ComponentKind[])
           .filter((k) => counts.get(k))
@@ -159,8 +217,8 @@ export function ComponentsPanel({ graph, selected, onSelect }: Props) {
       <ul className="component-tree" role="tree" aria-label="Components of the building">
         {root && node(root, 0)}
       </ul>
-      {selected && byId.get(selected) && (
-        <ComponentCard c={byId.get(selected)!} graph={graph} byId={byId} onSelect={onSelect} />
+      {card}
+        </>
       )}
     </div>
   );
@@ -171,11 +229,19 @@ function ComponentCard({
   graph,
   byId,
   onSelect,
+  flows,
+  sequence,
+  intent,
+  name,
 }: {
   c: BuildingComponent;
   graph: BuildingGraph;
   byId: Map<string, BuildingComponent>;
   onSelect: (id: string) => void;
+  flows: BuildingFlows | null;
+  sequence: BuildSequence | null;
+  intent: DesignIntent | null;
+  name: (id: string) => string;
 }) {
   // Group the links by how they read from this component; "contains" shows as the parent and the tree.
   const groups = new Map<string, { id: string; note?: string }[]>();
@@ -261,6 +327,9 @@ function ComponentCard({
       ) : (
         <p className="quiet small">No links to other components.</p>
       )}
+      {flows && <FlowSections id={c.id} flows={flows} name={name} onSelect={onSelect} />}
+      {sequence && <BuildSection part={c.id} seq={sequence} name={name} onSelect={onSelect} />}
+      {intent && <IntentSection part={c.id} di={intent} />}
       <p className="quiet small">
         {origin.length > 0 ? `From ${origin.join("; ")}.` : "Made by the graph, not drawn."}
       </p>

@@ -570,6 +570,13 @@ class Console:
         )
         # Text a person types is treated like an upload: client data (OD-39).
         params = {"data_class": "client", "domain_pack": FLOOR_PLAN_PACK, "pipeline": FLOOR_PLAN}
+        if q.run_id is not None:
+            # A change: the new plan is checked against what the earlier one meant to keep (stage D4, OD-87).
+            earlier = [
+                r.artifact.uri for r in self.catalogue.by_run(q.run_id) if r.artifact.kind == "design_intent"
+            ]
+            if earlier:
+                params["previous_intent"] = earlier[-1]
         rec = RunRecord(
             run_id=run_id,
             design=info,

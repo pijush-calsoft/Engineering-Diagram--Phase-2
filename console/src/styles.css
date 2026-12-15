@@ -2615,3 +2615,134 @@ circle.env-hit:focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Flows (stage D2): Loads and Routes views, the card's load and impact, members and routes on the plan. */
+.parts-views {
+  margin: 6px 0 10px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.flows-view h3 {
+  margin: 14px 0 4px;
+  font-size: 0.95rem;
+}
+.flows-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.flows-table th,
+.flows-table td {
+  text-align: left;
+  padding: 3px 6px 3px 0;
+  border-bottom: 1px solid var(--line, #dfe3e2);
+  vertical-align: top;
+}
+.flows-table th {
+  color: var(--graphite);
+  font-weight: 500;
+}
+.flows-table tr.on td,
+.flows-view .on {
+  background: var(--trace-wash);
+}
+.flag-word {
+  color: var(--redline);
+  font-weight: 600;
+}
+.component-card .impact {
+  margin-top: 6px;
+}
+.member-card {
+  border-left-color: var(--redline);
+  margin-top: 10px;
+}
+.plan-member {
+  cursor: pointer;
+}
+.plan-member.beam,
+.plan-member.lintel {
+  stroke: var(--redline);
+}
+.plan-member.strip_foundation {
+  stroke: var(--trace);
+}
+.plan-member.column {
+  fill: var(--redline);
+  stroke: var(--redline);
+}
+.plan-member.pad_foundation {
+  fill: none;
+  stroke: var(--trace);
+}
+.plan-member.strip_foundation {
+  fill: transparent;
+}
+
+/* Build order (stage D3): the day slider, stages and their tasks. */
+.build-slider {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+.build-slider input {
+  width: 100%;
+}
+.build-stages,
+.build-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.build-stage {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line, #dfe3e2);
+}
+.build-stage.done .build-stage-name {
+  color: var(--graphite);
+}
+.build-stage.now .build-stage-name {
+  font-weight: 600;
+  color: var(--trace);
+}
+.build-tasks {
+  padding-left: 22px;
+  font-size: 0.9rem;
+}
+.build-tasks li.on {
+  background: var(--trace-wash);
+}
+.design-phases {
+  padding-left: 1.3rem;
+}
+
+/* Stage D4: design intent */
+.intent-list {
+  list-style: none;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+}
+.intent-list li {
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.intent-list li:last-child {
+  border-bottom: none;
+}
+.intent-ok {
+  color: var(--ok, #0f766e);
+}
+.intent-view details {
+  margin: 0.4rem 0;
+}
+.intent-view summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.intent-view summary .quiet {
+  font-weight: 400;
+}
+.intent.intent-broken {
+  border-left: 3px solid var(--warn, #b45309);
+  padding-left: 0.4rem;
+}

@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BuildingGraph, FloorPlan, PlanOpening, PlanWall, Point } from "../types";
+import type { BuildSequence, BuildingFlows, BuildingGraph, FloorPlan, PlanOpening, PlanWall, Point } from "../types";
+import type { PartsView } from "./FlowsViews";
 
 // Floor-plan sheet (OD-79): the plan the layout made, one level at a time, drawn from the floor_plan
 // artifact in millimetres. Walls are cut at their openings; doors show their swing, windows their glass.
 // Clicking a room selects it (the Plan tab shows its row in the room schedule). Clicking a wall selects the
 // wall. With the building graph (stage D1), any selected component is outlined: the component itself in full,
-// the components linked to it lighter, so a wall shows the rooms it bounds and the openings it hosts.
+// the components linked to it lighter, so a wall shows the rooms it bounds and the openings it hosts. With the
+// plan's flows (stage D2), the Loads view draws the inferred beams, columns and foundations of the level, and
+// the Routes view draws the selected room's walking route from the entrance. With the build order (stage D3),
+// the Build view shows the plan as it stands on the chosen day: what is not built yet is drawn faintly.
 
 type Props = {
   plan: FloorPlan;
   selected: string | null;
   onSelect: (id: string | null) => void;
   graph?: BuildingGraph | null;
+  flows?: BuildingFlows | null;
+  sequence?: BuildSequence | null;
+  buildDay?: number;
+  view?: PartsView;
   titleBlock?: React.ReactNode;
 };
 
@@ -80,7 +88,7 @@ function centroid(poly: Point[]): Point {
   return [cx / (3 * a), cy / (3 * a)];
 }
 
-export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: Props) {
+export function FloorPlanView({ plan, selected, onSelect, graph, flows, sequence, buildDay = 0, view = "parts", titleBlock }: Props) {
   const [level, setLevel] = useState(0);
   const [W, D] = plan.footprint;
   const lv = plan.levels.find((l) => l.index === level) ?? plan.levels[0];
@@ -111,12 +119,42 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
     }
     return m;
   }, [selected, graph, component]);
+  // In the Build view: the parts not yet built on the chosen day.
+  const unbuilt = useMemo(() => {
+    if (view !== "build" || !sequence) return null;
+    return new Set(sequence.tasks.filter((t) => t.part && t.finish_day > buildDay + 1e-9).map((t) => t.part!));
+  }, [view, sequence, buildDay]);
+  const ghost = (id: string) => (unbuilt?.has(id) ? 0.12 : undefined);
+  const memberById = useMemo(() => new Map((flows?.members ?? []).map((m) => [m.id, m])), [flows]);
   // A component selected elsewhere (room schedule, component tree, audit trail) may be on another level: show it.
   useEffect(() => {
     if (!selected) return;
-    const lvl = roomById.get(selected)?.level ?? component.get(selected)?.level;
+    const lvl = roomById.get(selected)?.level ?? component.get(selected)?.level ?? memberById.get(selected)?.level;
     if (lvl !== undefined && lvl !== null) setLevel(lvl);
-  }, [selected, roomById, component]);
+  }, [selected, roomById, component, memberById]);
+  // The selected room's route from the entrance, as points with their level: door centres, stair rooms' centres
+  // at each end of the flight, and the room's centre.
+  const route = useMemo(() => {
+    const r = view === "routes" && selected ? flows?.routes.find((x) => x.room === selected) : undefined;
+    if (!r) return [] as { p: Point; level: number }[];
+    const pts: { p: Point; level: number }[] = [];
+    for (const step of r.doors) {
+      if (step.startsWith("stair:")) {
+        const [, a, b] = step.split(":");
+        for (const id of [a, b]) {
+          const room = roomById.get(id);
+          if (room) pts.push({ p: centroid(room.polygon), level: room.level });
+        }
+        continue;
+      }
+      const o = openingById.get(step);
+      const w = o ? wallById.get(o.wall) : undefined;
+      if (o && w) pts.push({ p: at(axis(w), o.offset), level: o.level });
+    }
+    const end = roomById.get(r.room);
+    if (end) pts.push({ p: centroid(end.polygon), level: end.level });
+    return pts;
+  }, [view, selected, flows, roomById, openingById, wallById]);
   const margin = 1600;
   const text = Math.max(W, D) / 55;
 
@@ -147,6 +185,7 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
               strokeWidth={marks.get(r.id) === "strong" ? text / 6 : marks.has(r.id) ? text / 14 : 0}
               strokeDasharray={marks.get(r.id) === "related" ? `${text / 3} ${text / 4}` : undefined}
               className="plan-room"
+              opacity={unbuilt?.has(r.id) ? 0.35 : undefined}
               onClick={() => onSelect(selected === r.id ? null : r.id)}
             >
               <title>{`${r.name}: ${r.area_m2.toFixed(1)} m²`}</title>
@@ -161,6 +200,7 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
               <polygon
                 key={`${w.id}-${i}`}
                 className="plan-wall"
+                opacity={ghost(w.id)}
                 points={[at(a, s0, -t), at(a, s1, -t), at(a, s1, t), at(a, s0, t)].map(P).join(" ")}
                 onClick={() => onSelect(selected === w.id ? null : w.id)}
               >
@@ -178,7 +218,7 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
               const s1 = o.offset + o.width / 2;
               if (o.kind === "window") {
                 return (
-                  <g key={o.id} stroke="var(--trace)">
+                  <g key={o.id} stroke="var(--trace)" opacity={ghost(o.id)}>
                     {[-t, 0, t].map((v) => (
                       <line key={v} x1={at(a, s0, v)[0]} y1={D - at(a, s0, v)[1]} x2={at(a, s1, v)[0]} y2={D - at(a, s1, v)[1]} />
                     ))}
@@ -199,7 +239,7 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
               // The swing: from the open leaf's tip to the closed position, around the hinge.
               const sweep = side > 0 ? 1 : 0;
               return (
-                <g key={o.id} stroke={o.kind === "entrance" ? "var(--redline)" : "var(--graphite)"}>
+                <g key={o.id} stroke={o.kind === "entrance" ? "var(--redline)" : "var(--graphite)"} opacity={ghost(o.id)}>
                   <line x1={hinge[0]} y1={D - hinge[1]} x2={tip[0]} y2={D - tip[1]} />
                   <path d={`M ${P(tip)} A ${o.width} ${o.width} 0 0 ${sweep} ${P(shut)}`} strokeDasharray={`${text / 3} ${text / 4}`} />
                 </g>
@@ -256,6 +296,86 @@ export function FloorPlanView({ plan, selected, onSelect, graph, titleBlock }: P
             return [];
           })}
         </g>
+        {flows && (view === "loads" || view === "build" || memberById.has(selected ?? "")) && (
+          <g className="plan-members">
+            {flows.members
+              .filter((m) => m.level === lv.index && (m.kind !== "lintel" || m.id === selected))
+              .map((m) => {
+                const on = m.id === selected;
+                const sw = on ? text / 3 : text / 5;
+                const pick = () => onSelect(on ? null : m.id);
+                const tip = <title>{`${m.name}: ${m.reason}`}</title>;
+                if (m.points.length === 1) {
+                  const s = m.kind === "pad_foundation" ? Number(m.attributes.width_mm ?? text * 1.4) : text * 0.9;
+                  const [x, y] = m.points[0];
+                  return (
+                    <rect
+                      key={m.id}
+                      opacity={ghost(m.id)}
+                      className={`plan-member ${m.kind}`} x={x - s / 2} y={D - y - s / 2} width={s} height={s} strokeWidth={sw} onClick={pick}>
+                      {tip}
+                    </rect>
+                  );
+                }
+                const [p0, p1] = m.points;
+                if (m.kind === "strip_foundation") {
+                  // A footing on a foundation plan: its outline, dashed, wider than the wall it carries.
+                  const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+                  const h = Number(m.attributes.width_mm ?? 0) / 2;
+                  const nx = (-(p1[1] - p0[1]) / len) * h;
+                  const ny = ((p1[0] - p0[0]) / len) * h;
+                  const corners: Point[] = [
+                    [p0[0] + nx, p0[1] + ny],
+                    [p1[0] + nx, p1[1] + ny],
+                    [p1[0] - nx, p1[1] - ny],
+                    [p0[0] - nx, p0[1] - ny],
+                  ];
+                  return (
+                    <polygon
+                      key={m.id}
+                      opacity={ghost(m.id)}
+                      className={`plan-member ${m.kind}`}
+                      points={corners.map(P).join(" ")}
+                      strokeWidth={on ? sw : sw * 0.45}
+                      strokeDasharray={`${text / 2} ${text / 3}`}
+                      onClick={pick}
+                    >
+                      {tip}
+                    </polygon>
+                  );
+                }
+                return (
+                  <line
+                    key={m.id}
+                    opacity={ghost(m.id)}
+                    className={`plan-member ${m.kind}`}
+                    x1={p0[0]}
+                    y1={D - p0[1]}
+                    x2={p1[0]}
+                    y2={D - p1[1]}
+                    strokeWidth={sw}
+                    onClick={pick}
+                  >
+                    {tip}
+                  </line>
+                );
+              })}
+          </g>
+        )}
+        {route.length > 0 && (
+          <g className="plan-route" pointerEvents="none" strokeWidth={text / 5} fill="var(--redline)">
+            {route.slice(1).map((q, k) => {
+              const p = route[k];
+              if (p.level !== lv.index || q.level !== lv.index) return null;
+              return <line key={k} x1={p.p[0]} y1={D - p.p[1]} x2={q.p[0]} y2={D - q.p[1]} stroke="var(--redline)" />;
+            })}
+            {route
+              .filter((q) => q.level === lv.index)
+              .map((q, k) => (
+                <circle key={k} cx={q.p[0]} cy={D - q.p[1]} r={text / 3} />
+              ))}
+          </g>
+        )}
         <g className="plan-labels" fontSize={text} textAnchor="middle">
           {rooms.map((r) => {
             const [cx, cy] = centroid(r.polygon);

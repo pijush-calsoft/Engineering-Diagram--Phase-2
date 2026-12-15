@@ -3,6 +3,7 @@ import { api, watchRun } from "./api";
 import { Audit } from "./components/Audit";
 import { Chat } from "./components/Chat";
 import { ComponentsPanel } from "./components/ComponentsPanel";
+import type { PartsView } from "./components/FlowsViews";
 import { DesignChat } from "./components/DesignChat";
 import { FloorPlanView } from "./components/FloorPlanView";
 import { Inspector, type Selection } from "./components/Inspector";
@@ -15,6 +16,9 @@ import { RunsList } from "./components/RunsList";
 import { type Scan, Workspace } from "./components/Workspace";
 import { sheetBox } from "./geometry";
 import type {
+  BuildSequence,
+  DesignIntent,
+  BuildingFlows,
   BuildingGraph,
   BlockInfo,
   BlockState,
@@ -147,6 +151,13 @@ export function App() {
   const [planRoom, setPlanRoom] = useState<string | null>(null);
   // Stage D1: the plan's building graph (components and links), shown in the Components tab.
   const [building, setBuilding] = useState<BuildingGraph | null>(null);
+  // Stage D2: its load path, routes and dependencies, and which of Parts, Loads or Routes the tab and plan show.
+  const [flows, setFlows] = useState<BuildingFlows | null>(null);
+  const [partsView, setPartsView] = useState<PartsView>("parts");
+  // Stage D3: its build order, and the day of the build the plan shows in the Build view.
+  const [sequence, setSequence] = useState<BuildSequence | null>(null);
+  const [intent, setIntent] = useState<DesignIntent | null>(null);
+  const [buildDay, setBuildDay] = useState(0);
   const [designing, setDesigning] = useState(false);
   const [designKey, setDesignKey] = useState(0);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -234,6 +245,17 @@ export function App() {
       } else if (a.kind === "building_graph" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setBuilding(await api.artifact<BuildingGraph>(a.uri));
+      } else if (a.kind === "building_flows" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setFlows(await api.artifact<BuildingFlows>(a.uri));
+      } else if (a.kind === "build_sequence" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        const seq = await api.artifact<BuildSequence>(a.uri);
+        setSequence(seq);
+        setBuildDay(Math.ceil(seq.total_days));
+      } else if (a.kind === "design_intent" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setIntent(await api.artifact<DesignIntent>(a.uri));
       } else if (a.kind === "similar_parts" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setSimilar(await api.artifact<SimilarParts>(a.uri));
@@ -296,6 +318,9 @@ export function App() {
     setPlan(null);
     setPlanRoom(null);
     setBuilding(null);
+    setFlows(null);
+    setSequence(null);
+    setIntent(null);
     loaded.current = new Set();
   };
 
@@ -776,7 +801,16 @@ export function App() {
                   <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" />
                 </Suspense>
               ) : plan ? (
-                <FloorPlanView plan={plan} graph={building} selected={planRoom} onSelect={setPlanRoom} />
+                <FloorPlanView
+                  plan={plan}
+                  graph={building}
+                  flows={flows}
+                  sequence={sequence}
+                  buildDay={buildDay}
+                  view={shownTab === "parts" ? partsView : "parts"}
+                  selected={planRoom}
+                  onSelect={setPlanRoom}
+                />
               ) : (
                 <div className="workspace-empty">
                   {runId ? (
@@ -882,7 +916,20 @@ export function App() {
             )}
           </div>
           <div role="tabpanel" id="panel-parts" aria-labelledby="tab-parts" hidden={shownTab !== "parts"} className="panel">
-            {isPlan && <ComponentsPanel graph={building} selected={planRoom} onSelect={setPlanRoom} />}
+            {isPlan && (
+              <ComponentsPanel
+                graph={building}
+                flows={flows}
+                sequence={sequence}
+                intent={intent}
+                buildDay={buildDay}
+                onBuildDay={setBuildDay}
+                view={partsView}
+                onView={setPartsView}
+                selected={planRoom}
+                onSelect={setPlanRoom}
+              />
+            )}
           </div>
           <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={shownTab !== "read"} className="panel">
             {!runId && (

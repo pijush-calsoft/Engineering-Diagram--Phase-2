@@ -41,6 +41,9 @@ const FLAG_TEXT: Record<string, string> = {
   ROOM_NOT_RECTANGULAR: "Room not rectangular",
   ROOMS_OPEN: "Open-plan space shared",
   STAIR_FROM_MARKS: "Stair from UP / DN marks",
+  INTENT_BROKEN: "Breaks what the earlier plan kept",
+  INTENTS_NOT_MET: "Intents that do not hold",
+  PREVIOUS_INTENT_UNREAD: "Earlier intent not read",
 };
 
 const STOP_TEXT: Record<string, string> = {
