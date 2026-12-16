@@ -24,7 +24,9 @@ from pydantic import BaseModel, Field
 
 from edp_contracts.block import SourceLocator
 
-SCHEMA_VERSION = "0.2.0"  # 0.2.0 (2026-12-03, additive): FloorPlan.open_links
+SCHEMA_VERSION = (
+    "0.3.0"  # 0.2.0 (2026-12-03, additive): FloorPlan.open_links; 0.3.0 (2026-12-16, additive): Slab.holes
+)
 
 RoomType = Literal[
     "living",
@@ -118,6 +120,7 @@ class Slab(BaseModel):
     id: str
     level: int  # the level it carries; level == number of levels is the roof
     polygon: list[Point]
+    holes: list[list[Point]] = []  # openings through the slab, e.g. over a stair (stage D8, OD-91)
     thickness: float
     top: float  # elevation of the top face, mm
     sources: list[SourceLocator]

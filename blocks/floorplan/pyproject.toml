@@ -21,6 +21,7 @@ dependencies = [
 fp_design = "edp_floorplan:FloorPlanDesign"
 fp_checks = "edp_floorplan:FloorPlanChecks"
 fp_structure = "edp_floorplan:SlabCheck"
+fp_space = "edp_floorplan:FloorPlanSpace"
 fp_verify = "edp_floorplan:FloorPlanVerify"
 fp_report = "edp_floorplan:PlanReport"
 fp_read = "edp_floorplan:FloorPlanRead"

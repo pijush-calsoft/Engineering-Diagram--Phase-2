@@ -78,7 +78,8 @@ def test_a_change_that_breaks_an_intent_says_which_and_by_how_much():
     # Facing the living room north squeezes it below the 32 m² the brief asked for.
     north = intent_of(changed(lambda h: h["rooms"][0].update(side="north")), before)
     c = next(c for c in north.changes if c.intent == "area:Living room@0")
-    assert c.verdict == "broken" and c.before == "39.8 m²" and c.after == "25.6 m²"
+    # (39.8 to 25.6 m² before stage D8 gave the stair room Pascal's U-shaped stair, 4.76 by 2.2 m)
+    assert c.verdict == "broken" and c.before == "34.3 m²" and c.after == "22.0 m²"
     assert verdicts(north)["side:Living room@0"] == "changed_by_request"
     # A narrower house leaves the dining room under the pack's least area.
     narrow = intent_of(changed(lambda h: h.update(footprint_width_m=8)), before)

@@ -40,6 +40,7 @@ import type {
   SimilarParts,
   SolverRuns,
   Spend,
+  SpatialModel,
 } from "./types";
 
 // Stable empty values: the 3D viewer rebuilds its scene when its props change.
@@ -56,6 +57,7 @@ const RESULT_KINDS: Record<string, keyof DesignResults> = {
 
 // three.js is large: load the 3D viewer only when a 3D model is opened.
 const Viewer3D = lazy(() => import("./components/Viewer3D").then((m) => ({ default: m.Viewer3D })));
+const SpaceView = lazy(() => import("./components/SpaceView").then((m) => ({ default: m.SpaceView })));
 
 const RUN_STATE_TEXT: Record<string, string> = {
   completed: "Completed",
@@ -166,7 +168,8 @@ export function App() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [results, setResults] = useState<DesignResults>(NO_RESULTS);
   const [previous, setPrevious] = useState<{ runId: string; margin: number; thickness: number | null } | null>(null);
-  const [surface, setSurface] = useState<"drawing" | "model">("drawing");
+  const [surface, setSurface] = useState<"drawing" | "model" | "space">("drawing");
+  const [space, setSpace] = useState<SpatialModel | null>(null);
   const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
   const [runsOpen, setRunsOpen] = useState(true);
@@ -250,6 +253,9 @@ export function App() {
       } else if (a.kind === "building_flows" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setFlows(await api.artifact<BuildingFlows>(a.uri));
+      } else if (a.kind === "spatial_model" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setSpace(await api.artifact<SpatialModel>(a.uri));
       } else if (a.kind === "build_sequence" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         const seq = await api.artifact<BuildSequence>(a.uri);
@@ -324,6 +330,7 @@ export function App() {
     setPlanRoom(null);
     setBuilding(null);
     setFlows(null);
+    setSpace(null);
     setSequence(null);
     setIntent(null);
     setKnowledge(null);
@@ -800,9 +807,18 @@ export function App() {
                   <button className="layer" aria-pressed={surface === "model"} onClick={() => setSurface("model")}>
                     3D model
                   </button>
+                  {space && (
+                    <button className="layer" aria-pressed={surface === "space"} onClick={() => setSurface("space")}>
+                      3D space (Pascal)
+                    </button>
+                  )}
                 </div>
               )}
-              {plan && runId && surface === "model" ? (
+              {plan && runId && surface === "space" && space ? (
+                <Suspense fallback={<div className="workspace-empty">Loading Pascal's viewer…</div>}>
+                  <SpaceView model={space} />
+                </Suspense>
+              ) : plan && runId && surface === "model" ? (
                 <Suspense fallback={<div className="workspace-empty">Loading the 3D viewer…</div>}>
                   <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" />
                 </Suspense>

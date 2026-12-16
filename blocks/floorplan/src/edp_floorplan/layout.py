@@ -141,6 +141,14 @@ class _Layout:
 
     # --- rooms per level -----------------------------------------------------------------------
 
+    def _stair_room_length(self) -> float:
+        return self.p["stair_clear_length"]
+
+    def _stair_room_depth(self) -> float:
+        """Across the stair room: its flights side by side (a U-shaped stair has two, stage D8: Pascal
+        Editor's stair preset, its flights turning on a half landing, sized in ``pascal/``)."""
+        return self.p["stair_flights"] * self.p["stair_clear_width"]
+
     def _target(self, spec: RoomSpec) -> float:
         if spec.area_m2:
             return spec.area_m2
@@ -156,7 +164,7 @@ class _Layout:
                 continue
             fixed = _mm(spec.width_m) if spec.width_m else None
             if spec.type == "stair":
-                fixed = fixed or self.p["stair_clear_length"]
+                fixed = fixed or self._stair_room_length()
             slot = _Slot(spec, i, spec.name, spec.type, self._target(spec), fixed)
             if spec.type in HALL_TYPES and hall is None:
                 hall = slot  # becomes the corridor when there is one
@@ -171,7 +179,7 @@ class _Layout:
                     "Stair",
                     "stair",
                     None,
-                    self.p["stair_clear_length"],
+                    self._stair_room_length(),
                     added="a building with more than one level needs a stair on every level",
                 ),
             )
@@ -230,7 +238,7 @@ class _Layout:
         if s.target_m2:
             return s.target_m2
         if s.type == "stair":
-            return self.p["stair_clear_length"] * self.p["stair_clear_width"] / 1e6
+            return self._stair_room_length() * self._stair_room_depth() / 1e6
         return self.p.default_area_m2.get(s.type, 8.0)
 
     @staticmethod
@@ -265,10 +273,10 @@ class _Layout:
         reasons = []
         minimum = self.p["min_row_clear_depth"]
         if stair_s:
-            minimum_s = max(minimum, self.p["stair_clear_width"])
+            minimum_s = max(minimum, self._stair_room_depth())
         else:
             minimum_s = minimum
-        minimum_n = max(minimum, self.p["stair_clear_width"]) if stair_n else minimum
+        minimum_n = max(minimum, self._stair_room_depth()) if stair_n else minimum
         if total < minimum_s + minimum_n:
             reasons.append(
                 f"the footprint is {self.D / 1000:g} m deep; two rows of rooms and a corridor need at least "
@@ -357,7 +365,7 @@ class _Layout:
         hall.x0, hall.x1, hall.y0, hall.y1 = self.X0, self.X1, round(ys + ti / 2, 1), round(yn - ti / 2, 1)
         lv.corridor = hall
         for s in north:
-            if s.type == "stair" and s.y1 - s.y0 < self.p["stair_clear_width"]:
+            if s.type == "stair" and s.y1 - s.y0 < self._stair_room_depth():
                 raise LayoutError([f"the north rooms are too shallow for the stair on level {lv.index}"])
 
     # --- single row -----------------------------------------------------------------------------
@@ -414,7 +422,11 @@ class _Layout:
                 s.id = f"L{lv.index}.R{n}"
                 src = [self.bsrc(f"rooms[{s.index}]")] if s.index is not None else [foot_src]
                 if s.type == "stair":
-                    src.append(self.psrc("stair_clear_width", "stair_clear_length"))
+                    src.append(
+                        self.psrc(
+                            "stair_clear_width", "stair_clear_length", "stair_flights", "stair_landing_depth"
+                        )
+                    )
                 if s is lv.corridor and s.spec is None:
                     src.append(self.psrc("corridor_clear_width"))
                 rooms.append(
@@ -445,12 +457,15 @@ class _Layout:
             )
         )
         openings = self._resolve_overlaps(walls, openings)
-        if b.levels > 1:
-            self.flag(
-                "STAIR_OPENING_NOT_MODELLED",
-                "Floor slabs are drawn without the opening over the stair",
-                severity="info",
-            )
+        if p["stair_opening"]:
+            # The floor over a flight is cut away over the stair room, so the flight has headroom (stage D8,
+            # OD-91); Pascal's stair check confirms the cut covers the opening the flight needs.
+            stairs = [r for r in rooms if r.type == "stair"]
+            for sl in slabs:
+                if 0 < sl.level < len(levels):
+                    sl.holes = [r.polygon for r in stairs if r.level == sl.level - 1]
+                    if sl.holes:
+                        sl.sources = [*sl.sources, self.psrc("stair_opening", "stair_clear_length")]
         return FloorPlan(
             name=b.name,
             footprint=(self.W, self.D),

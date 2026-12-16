@@ -21,6 +21,8 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | D4 | Design intent: why each part is as it is, kept as constraints checked on every change | **Built 2026-12-14** (OD-87) |
 | D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | **Built 2026-12-15** (OD-88) |
 | D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | **Built 2026-12-16** (OD-89); measured drawings still to come |
+| D7 | Cooperative design: the engine, the model and the person propose; the engine validates, verifies and disposes of each; foresight over combinations; the person decides | **Built 2026-12-16** (OD-90); live model run still to come |
+| D8 | 3D spatial awareness: Pascal Editor's code vendored and used; stairs, openings, headroom and walking routes in 3D; Pascal's results and the platform's compared | **Built 2026-12-16** (OD-91); editing in 3D and IFC still to come |
 
 ## 1. Phase A (2026-12-02)
 
@@ -308,6 +310,91 @@ Which flags stop a run, as of D6: rule failures (`RULE_FAILED`), slab deflection
 - A requirement's evidence is what one run gives; requirements on changes are only judged on change runs, and the reading requirement only by the suite.
 - The report does not yet print the verification.
 
+## 10. Stage D7: cooperative design (2026-12-16, OD-90)
+
+**AI proposes, the engine disposes, the person decides.** The model never decides and never draws: a proposal is a short list of edits to the brief, and a deterministic engine judges each on the whole design. What the person asked for at the start is kept: a value they stated is never changed without them.
+
+### The flow
+
+1. *Find.* The engine assesses the current plan: layout, every D1 to D6 analysis, verification, and the plan's intent against the project's first plan. It lists findings (rule failures with the room and rule, target areas not met, space with no room, unsupported walls, slabs over their limit, routes through private rooms, requirements not met) and 16 measures in three tiers: *must* (cross-checks, must-requirements, intents, the first plan's intents), *should* (rules, area shortfall, layout notes, unassigned space, should-requirements, private passes, slab margin) and *cost* (floor area, build days, beams and columns, foundation load, longest route).
+2. *Propose.* From three sources. The **engine** answers each finding (grow or move a room, give unassigned space to a room, turn a room to an outside wall for daylight, add a WC, move a room over the walls below, shorten a span) and explores the footprint and entrance. The **model** gets a grounding context built deterministically: the starting request and stated values, the brief, what is fixed, findings and measures, the rule base with each rule's reason, each room with what it adjoins, the load path's beams and columns, the engine's own proposals and paths, and the ids it may cite. It proposes at most 4, each citing what it stands on. The **person** types edits.
+3. *Dispose.* Each proposal is applied, laid out and analysed in full (about 0.1 s each), then judged by the published policy R0 to R7 (OD-90): grounded, readable, nothing fixed changed, can be laid out, results agree, no must-requirement lost, no intent broken, better on something. Survivors are *approved* when better or equal on every measure, otherwise *referred* with their gains and costs; anything that changes a stated value is referred, never approved. Each disposition shows the measure deltas, the parts of the building graph it reaches, and the rule behind the decision. Proposals another one beats on every measure are hidden.
+4. *Look ahead.* Foresight searches combinations of the moves (beam 4, depth 2, 12 moves; repeats, fixed values, briefs already seen and layouts that fail are pruned) and disposes of each multi-step path against the current plan. Only paths the engine would not reject are shown, best first.
+5. *Decide.* The person fixes values (no proposal may change them), sets proposals aside, takes edits or whole paths (the next round is computed on what is taken, with the combination disposed of as a whole) and accepts. Accepting disposes once more, as the person's own change, and starts a new run as a change of the current one, so D4's intent check and D6's verification run on it; assumptions about values the person accepted are dropped. A design-chat change is disposed of the same way and the chat reply shows the engine's decision.
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Edit grammar, findings, engine proposals, policy, dispositions, stated values, grounding context | `blocks/floorplan/src/edp_floorplan/proposals.py` |
+| Foresight: beam search over edit combinations | `blocks/floorplan/src/edp_floorplan/foresight.py` |
+| Grounded model proposer (`PROPOSE_INSTRUCTIONS`, typed output through the Model Gateway) | `blocks/floorplan/src/edp_floorplan/chat.py` |
+| Contract (additive): `design_proposals`, schema 0.1.0 | `contracts/src/edp_contracts/artifacts/design_proposals.py`, `contracts/schemas/` |
+| `POST /api/designs/{run}/proposals` (fixed, set aside, taken, the person's edits, ask the model, depth) and `POST /api/designs/{run}/accept`; read plans get 409; design-chat changes disposed of by the engine; the design history records the source, edits, reviewer and decision | `orchestrator/src/edp_orchestrator/server.py` |
+| Console: Proposals in the Design chat tab (also without a model connection) | `console/src/components/Proposals.tsx`, `DesignChat.tsx`, `api.ts`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_proposals.py` | 6 passed: the grammar applies, describes and round-trips through `diff`, and refuses what it cannot read; stated and assumed values told apart; R0 (no citation, a made-up one), R1, R2 and R3 each reject; a stated value is never approved; the same inputs give the same digest; the best foresight path is better than the current plan at every step and approved; fixing the footprint removes its moves from the list and the tree; the model receives the grounding context and its ungrounded proposals are rejected |
+| `uv run pytest orchestrator/tests/test_console_proposals.py` | 5 passed through the API with the stand-in model: proposals, origin and stated values; fixed, set aside and the person's own edits; the model's proposals grounded or rejected; accept starts a change run with the earlier intent; a design-chat change carries the engine's disposition |
+| Console, a 2-bed flat (12 x 9 m footprint assumed by the chat) | 23 plans explored, 27 pruned; footprint 0.5 m shallower or narrower approved (slab margin 23.2 to 27.5, floor area 108 to 102 m², build 24.8 to 24.2 days); entrance moves referred (a stated value); larger footprints rejected. Taking the best path (both reductions) is approved as a whole; accepting it starts a run of 11.5 x 8.5 m that no longer stops on the assumed footprint. No console errors |
+| A two-storey test house | 15 proposals and foresight in 3.5 s; with the current intent and stated values, room-side moves approved, footprint and entrance changes referred |
+
+### Limits
+
+- Moves are single edits and their pairs; the engine does not yet swap rooms or reshape the footprint beyond ±0.5 m steps.
+- The measures are not weighed against one another: approval needs no measure worse, so most real choices are referred to the person.
+- The model proposer has run only with the stand-in model (no credit for a live call).
+- Read plans cannot be changed this way (OD-82): change the drawing.
+
+## 11. Stage D8: 3D spatial awareness (2026-12-16, OD-91)
+
+**Pascal Editor's own code, used as it is, and the best of both.** The platform had no model of a plan in three dimensions: no stair a person could climb, no opening in the floor above, no idea which room stands over which. Rather than write one, the platform takes Pascal Editor (github.com/pascalorg/editor, MIT), an open-source 3D building editor, and uses its code: the source is vendored, built from source and called as Pascal calls it.
+
+### Where each side leads
+
+| Question | Who answers | How the other side is held to it |
+|---|---|---|
+| Where rooms, walls and doors go | The platform's layout (D1 to D7) | Pascal's scene is written from the plan; its findings about the plan are review flags |
+| How a stair is shaped, its risers, goings, stride and headroom | Pascal (`planStairPreset` U layout, `planStairSizing`, `measureStair`) | It must fit the stair room; the platform's layout sizes that room for two flights and a landing (`stair_flights`, `stair_landing_depth`) |
+| The opening a stair needs in the floor above | Pascal (`syncAutoStairOpenings`, its clearance rule) | The opening must stay inside the stair room (`STAIR_OPENING_PAST_ROOM`) and leave the doors upstairs onto floor: the adapter keeps the side and turn that does |
+| Scene consistency and walking routes | Pascal (`verifyScene`, `buildCirculationGraph`) | Compared with the platform's own routes (D2) |
+| Clear heights, rooms over rooms, rooms a walk reaches | Both | Compared as agreements (`space.clear_height`, `space.stacks`, `space.reach`); a disagreement stops the run (`SPACE_DISAGREES`) and fails the `space.agree` cross-check |
+| A wet room over a habitable or dry room | The platform (`space.json`, illustrative) | Reported beside Pascal's findings, each tagged with its source |
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Pascal Editor's core, viewer and nodes source at commit d1b6ab78, with its licence; every change recorded | `pascal/vendor/`, `pascal/vendor/VENDOR.md` |
+| Node adapter built from the vendored source (validate, shape stairs, cut openings, stairs, stacks, clear heights, heads under beams, verify, circulation; JSON lines on stdin) and its tests | `pascal/src/service.mjs`, `pascal/src/service.test.mjs`, `pascal/build.mjs` |
+| The plan as a Pascal scene (site, building, levels and a roof level, slabs with holes, walls with doors and windows, zones and ceilings, stairs, beams and columns from D2) and the adapter process | `blocks/floorplan/src/edp_floorplan/pascal.py` |
+| The spatial model: Pascal's results, the platform's own, the agreements, findings | `blocks/floorplan/src/edp_floorplan/space.py` |
+| Block `fp_space` (floor plan and load path in, `spatial_model` out) in both floor-plan pipelines; `space.agree` cross-check | `checks_blocks.py`, `verify.py`, `orchestrator/src/edp_orchestrator/server.py` |
+| Contracts: `spatial_model` 0.1.0 (new); `floor_plan` 0.3.0 (additive: `Slab.holes`) | `contracts/src/edp_contracts/artifacts/`, `contracts/schemas/` |
+| Layout: stair openings in the slab above; stair rooms sized for two flights and a landing | `layout.py`, `domain_packs/residential/layout.json`, `space.json`, `knowledge.json` |
+| Console: React 19; **3D space (Pascal)** drawn by Pascal's viewer and element renderers from the vendored source, with view modes, agreements, stairs, findings and rooms | `console/src/components/SpaceView.tsx`, `console/vite.config.ts`, `console/src/pascal.d.ts` |
+
+No Pascal hosted service, CDN or bundled asset is used: the viewer's asset paths point at the console's own origin and it draws without textures, so a client's plan never leaves the platform. Pascal's bundled models and materials are not MIT and are not copied.
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `npm test` in `pascal/` | 6 passed: the adapter against Pascal's own functions |
+| `uv run pytest blocks/floorplan/tests/test_fp_pascal.py` | 3 passed: a two-storey house through Pascal with no scene errors, a U stair of 9 and 8 risers (risers 176.5 mm, goings 280 mm, stride 633 mm, headroom 2.08 m), its opening (6.42 m²) inside the stair room, every room reached; a bathroom over a living room found; the block's agreements all hold |
+| Floor-plan validation (`eval/tests/test_eval_floorplan_vv.py`) | 12 of 12 drawings give the same analysis as their labels, after the set was regenerated from the current pack (`python -m edp_eval.synth --out eval/golden/data/floorplans --floorplans 12 --seed 2026`); the old set's stairs had no landing and Pascal could not climb them |
+| Console, a two-storey house | The run stops at the 3D step on a bathroom over the kitchen-living room (the platform's check); Pascal and the platform agree on 9 clear heights, 6 rooms over rooms and 10 rooms reached; Pascal's viewer draws both levels, the stair and the roof, stacked or exploded, walls up or cut away; no console errors |
+
+### Limits
+
+- The 3D view is for looking, not editing: editing through Pascal's editor and back into the plan is not built.
+- Stairs are U-shaped with two flights; a straight or L stair needs a longer room than the layout gives.
+- IFC import and export through Pascal's converter are not wired.
+- Pascal is upgraded by hand (VENDOR.md); the console bundles its viewer source (about 1.5 MB, loaded only when the view opens).
+
 ## Pending (all phases)
 
 - PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).
@@ -315,5 +402,5 @@ Which flags stop a run, as of D6: rule failures (`RULE_FAILED`), slab deflection
 
 - A live design-chat run once the OpenAI account has credit; then a short rehearsal of create, change and accept.
 - Phase B checks and phase C reading (above).
-- Layout limits listed in OD-79: rectangular footprints only, every room off the corridor, no stair void, centred doors.
+- Layout limits listed in OD-79: rectangular footprints only, every room off the corridor, centred doors (stair openings: built in D8).
 - A console end-to-end (Playwright) test of the design chat.

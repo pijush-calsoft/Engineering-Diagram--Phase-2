@@ -165,7 +165,10 @@
     { "at": "layout.json:settings.storey_height", "unit": "mm", "means": "floor to floor height, also assumed when reading a plan", "used_by": ["layout", "reading", "3D model", "load path"] },
     { "at": "layout.json:settings.slab_thickness", "unit": "mm", "means": "thickness of each floor and roof slab", "used_by": ["layout", "reading", "slab check", "load path"] },
     { "at": "layout.json:settings.stair_clear_width", "unit": "mm", "means": "clear width of a stair", "used_by": ["layout"] },
-    { "at": "layout.json:settings.stair_clear_length", "unit": "mm", "means": "clear length of a stair flight on plan", "used_by": ["layout"] },
+    { "at": "layout.json:settings.stair_clear_length", "unit": "mm", "means": "length of the stair room on plan: the landing at its entry and Pascal's U-shaped stair for the storey height (17 risers of 176 mm, goings of 280 mm, a half landing; 3620 mm for 3000 mm)", "used_by": ["layout"] },
+    { "at": "layout.json:settings.stair_landing_depth", "unit": "mm", "means": "depth of the landings (at the entry and the half landing), at least the stair's clear width", "used_by": ["layout"] },
+    { "at": "layout.json:settings.stair_flights", "unit": "count", "means": "flights side by side in a stair room: 1 straight, 2 U-shaped on a half landing", "used_by": ["layout"] },
+    { "at": "layout.json:settings.stair_opening", "unit": "1 or 0", "means": "whether the floor over a stair flight is cut away over the stair room", "used_by": ["layout"] },
     { "at": "layout.json:settings.single_row_max_rooms", "unit": "count", "means": "rooms a storey may hold in one row before a corridor is used", "used_by": ["layout"] },
     { "at": "layout.json:settings.min_row_clear_depth", "unit": "mm", "means": "least clear depth of a row of rooms", "used_by": ["layout"] },
     { "at": "layout.json:settings.target_area_tolerance", "unit": "ratio", "means": "how far below its asked-for area a room may fall", "used_by": ["layout", "design intent"] },
@@ -200,7 +203,14 @@
     { "at": "reading.json:grid_mm", "unit": "mm", "means": "grid a drawing's coordinates are snapped to when read", "used_by": ["reading"] },
     { "at": "reading.json:wall_thickness_mm", "unit": "mm", "means": "the thinnest and thickest a wall may be when read", "used_by": ["reading"] },
     { "at": "reading.json:merge_gap_mm", "unit": "mm", "means": "gap across which wall pieces are joined when read", "used_by": ["reading"] },
-    { "at": "reading.json:level_gap_mm", "unit": "mm", "means": "gap between drawings of separate storeys in one file", "used_by": ["reading"] }
+    { "at": "reading.json:level_gap_mm", "unit": "mm", "means": "gap between drawings of separate storeys in one file", "used_by": ["reading"] },
+    { "at": "space.json:stair_targets.maxRiserHeight", "unit": "m", "means": "highest riser a flight may have (Pascal's stair target)", "used_by": ["space"] },
+    { "at": "space.json:stair_targets.minimumGoing", "unit": "m", "means": "shallowest going a tread may have (Pascal's stair target)", "used_by": ["space"] },
+    { "at": "space.json:stair_targets.targetGoing", "unit": "m", "means": "going a flight is sized to (Pascal's stair target)", "used_by": ["space"] },
+    { "at": "space.json:stair_targets.minimumHeadroom", "unit": "m", "means": "least clear height over a flight (Pascal's stair target)", "used_by": ["space"] },
+    { "at": "space.json:stacking.min_overlap_m2", "unit": "m2", "means": "shared plan area from which one room counts as standing over another", "used_by": ["space"] },
+    { "at": "space.json:beams.downstand_mm", "unit": "mm", "means": "how far an inferred beam hangs under its slab", "used_by": ["space"] },
+    { "at": "space.json:opening_outside_room_m2", "unit": "m2", "means": "how far a stair's opening may reach past its stair room", "used_by": ["space"] }
   ],
   "relations": [
     {

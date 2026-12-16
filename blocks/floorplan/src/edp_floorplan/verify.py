@@ -20,6 +20,7 @@ from edp_contracts.artifacts.building_graph import BuildingGraph
 from edp_contracts.artifacts.design_intent import DesignIntent
 from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, PlanChecks, SlabChecks
+from edp_contracts.artifacts.spatial_model import SpatialModel
 from edp_contracts.artifacts.verification import (
     CrossCheck,
     Evidence,
@@ -51,10 +52,12 @@ class Run:
         knowledge: DomainKnowledge | None = None,
         checks: PlanChecks | None = None,
         slabs: SlabChecks | None = None,
+        space: SpatialModel | None = None,
     ) -> None:
         self.plan, self.plan_uri = plan, plan_uri
         self.graph, self.flows, self.sequence = graph, flows, sequence
         self.intent, self.knowledge, self.checks, self.slabs = intent, knowledge, checks, slabs
+        self.space = space
 
 
 # --- cross-checks ---------------------------------------------------------------------------------------
@@ -262,6 +265,33 @@ def _solver(run: Run) -> CrossCheck:
     )
 
 
+def _space(run: Run) -> CrossCheck:
+    """Stage D8: what Pascal's checks and ours both measure (clear heights, rooms over rooms, the rooms that
+    can be walked to) agrees, and every room of the plan has a volume."""
+    s = "Pascal Editor's checks and ours agree on the plan in three dimensions, and every room has a volume"
+    if run.space is None:
+        return CrossCheck(id="space.agree", statement=s, passed=None, detail="no spatial model")
+    off = [f"{g.id}: {g.detail}" for g in run.space.agreements if g.agree is False]
+    missing = sorted({r.id for r in run.plan.rooms} - {sp.room for sp in run.space.spaces})
+    if missing:
+        off.append(f"no volume for {', '.join(missing[:5])}")
+    if run.space.engine is None:
+        return CrossCheck(
+            id="space.agree",
+            statement=s,
+            passed=None if not off else False,
+            detail="; ".join([*off, "Pascal did not run"]),
+            checked=len(run.space.spaces),
+        )
+    return CrossCheck(
+        id="space.agree",
+        statement=s,
+        passed=not off,
+        detail="; ".join(off[:3]),
+        checked=sum(g.checked for g in run.space.agreements) + len(run.space.spaces),
+    )
+
+
 CROSS_CHECKS: list[Callable[[Run], CrossCheck]] = [
     _graph_counts,
     _same_plan,
@@ -273,6 +303,7 @@ CROSS_CHECKS: list[Callable[[Run], CrossCheck]] = [
     _parts_known,
     _sources,
     _solver,
+    _space,
 ]
 
 
@@ -421,9 +452,12 @@ def analyse(
     brief: PlanBrief | None = None,
     brief_source: SourceLocator | None = None,
     solve: Solver | None = None,
+    previous: DesignIntent | None = None,
+    previous_uri: str | None = None,
 ) -> Run:
-    """Every analysis of stages B and D1 to D5 for one plan, as the blocks would write them; the slabs by
-    the thin-plate solution unless ``solve`` is given. Used by the validation suite and the tests."""
+    """Every analysis of stages B and D1 to D5 and D8 for one plan, as the blocks would write them; the slabs
+    by the thin-plate solution unless ``solve`` is given; Pascal's checks when its adapter is built. Used by
+    the validation suite and the tests."""
     from edp_floorplan.components import building_graph
     from edp_floorplan.flows import building_flows
     from edp_floorplan.intent import design_intent
@@ -431,6 +465,7 @@ def analyse(
     from edp_floorplan.pack import load_json, load_layout
     from edp_floorplan.rules import check_rules
     from edp_floorplan.sequence import build_sequence
+    from edp_floorplan.space import spatial_model
     from edp_floorplan.structure import check_slabs
 
     rules = load_json(pack, "rules.json")
@@ -441,8 +476,21 @@ def analyse(
     sequence = build_sequence(plan, graph, flows, load_json(pack, "sequence.json"), plan_uri)
     knowledge = domain_knowledge(load_pack(pack), plan, plan_uri)
     tolerance = load_layout(pack)["target_area_tolerance"]
-    intent = design_intent(plan, graph, flows, rules, brief, brief_source, tolerance, plan_uri=plan_uri,
-                           knowledge=knowledge)  # fmt: skip
+    intent = design_intent(
+        plan,
+        graph,
+        flows,
+        rules,
+        brief,
+        brief_source,
+        tolerance,
+        previous=previous,
+        plan_uri=plan_uri,
+        previous_uri=previous_uri or (f"previous://{plan_uri}" if previous is not None else None),
+        knowledge=knowledge,
+    )
     checks = check_rules(plan, rules, plan_uri, knowledge)
     slabs = check_slabs(plan, load_json(pack, "structure.json"), plan_uri, solve or (lambda *_: None))
-    return Run(plan, plan_uri, graph, flows, sequence, intent, knowledge, checks, slabs)
+    kinds = load_json(pack, "knowledge.json").data.get("room_types", {})
+    space = spatial_model(plan, kinds, load_layout(pack), load_json(pack, "space.json"), flows, plan_uri)
+    return Run(plan, plan_uri, graph, flows, sequence, intent, knowledge, checks, slabs, space)

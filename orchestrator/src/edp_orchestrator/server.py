@@ -45,7 +45,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from edp_b1_parser.mesh import Mesh, mesh_of
@@ -54,6 +54,8 @@ from edp_catalogue.answer import CitedAnswer, Turn, cited_answer, facts_from_run
 from edp_catalogue.lineage import lineage_records, openlineage_events, to_jsonl
 from edp_contracts import Artifact, Block, SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
+from edp_contracts.artifacts.design_intent import DesignIntent
+from edp_contracts.artifacts.design_proposals import DesignProposals, Disposition, Origin
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION as PLAN_SCHEMA_VERSION
 from edp_contracts.artifacts.floor_plan import PlanBrief
 from edp_contracts.artifacts.geometry import Geometry
@@ -62,6 +64,17 @@ from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
 from edp_floorplan import LayoutError, PackError, design_turn, load_layout
 from edp_floorplan import Turn as DesignTurn
 from edp_floorplan import layout as lay_out
+from edp_floorplan.chat import model_proposer
+from edp_floorplan.proposals import (
+    EditError,
+    assess,
+    dispose,
+    proposal,
+    propose_and_dispose,
+    settled,
+    stated_keys,
+)
+from edp_floorplan.proposals import diff as brief_diff
 from edp_gateway import DataClass, Gateway, GatewayConfig, GatewayError
 from edp_kit import (
     CorrectionError,
@@ -101,10 +114,10 @@ SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007
 CONSTRUCTION_SAMPLE_PREFIX = "con-"  # samples from edp_eval.synth.construction run with that domain pack
 FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
 FLOOR_PLAN_PACK = "residential"
-PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report")
+PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_space", "fp_verify", "fp_report")
 FLOOR_PLAN_READ = "floor_plan_read"  # a floor-plan drawing read into a plan (phase C, OD-82)
 READING_BLOCK = "b2_interpretation"  # stops for the reading review when a run asks (edp_kit.readings)
-READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_verify", "fp_report")
+READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_space", "fp_verify", "fp_report")
 FLOOR_PLAN_SAMPLE_PREFIX = "fp-"  # samples from edp_eval.synth.floorplans: the reading pipeline
 # The layout's own check of a brief in the chat, before any run: its locators are never stored.
 CHECK_SOURCE = SourceLocator(file_id="design-chat-check", version="none", confidence=1.0)
@@ -144,6 +157,33 @@ class DesignInfo(BaseModel):
     changes: list[str] = []
     assumptions: list[str] = []
     brief_uri: str
+    # Stage D7 (OD-90): how the change came about, and what the engine made of it.
+    source: str = "chat"  # chat (the model wrote the brief) or proposal (the person accepted edits)
+    edits: list[str] = []
+    reviewer: str | None = None
+    decision: str | None = None  # the engine's: approved, referred or rejected
+    engine_reasons: list[str] = []
+
+
+class ProposeRequest(BaseModel):
+    locked: list[str] = []  # brief keys the person fixed
+    set_aside: list[str] = []  # proposal ids the person set aside
+    chosen: list[str] = []  # edits the person has taken so far
+    person: list[list[str]] = []  # the person's own proposals, each a list of edits
+    ask_model: bool = False  # the model proposes too (needs the Model Gateway)
+    depth: int = Field(2, ge=0, le=3)  # foresight: how many edits ahead (0 or 1: none)
+
+
+class AcceptRequest(BaseModel):
+    edits: list[str] = Field(min_length=1)
+    locked: list[str] = []
+    reviewer: str = Field(min_length=1)
+    title: str | None = None
+
+
+class AcceptReply(BaseModel):
+    run_id: str
+    disposition: Disposition
 
 
 class DesignChat(BaseModel):
@@ -160,6 +200,7 @@ class DesignChatReply(BaseModel):
     assumptions: list[str] = []
     problems: list[str] = []  # why the layout refused the design, when nothing ran
     cost_usd: float = 0.0
+    engine: Disposition | None = None  # the engine's disposition of a change (stage D7)
 
 
 class ChatStatus(BaseModel):
@@ -551,6 +592,43 @@ class Console:
         if outcome.brief is None:
             return reply
         brief = outcome.brief
+        engine = None
+        if current is not None:
+            # The model proposed this brief; the engine disposes of it as a change the person asked for
+            # (held to R1 to R4) and says what it does to the whole design (stage D7, OD-90).
+            ctx = self.design_context(q.run_id) if q.run_id else None
+            base = assess(current, FLOOR_PLAN_PACK, origin=ctx["origin_intent"] if ctx else None)
+            engine = dispose(
+                proposal("model", brief_diff(current, brief), title=q.message[:80]),
+                base,
+                previous=ctx["previous"] if ctx else None,
+                pack=FLOOR_PLAN_PACK,
+                requested=True,
+                origin=ctx["origin_intent"] if ctx else None,
+            )
+            if engine.decision == "rejected":
+                return reply.model_copy(
+                    update={"engine": engine, "problems": engine.reasons, "reply": outcome.reply
+                            + " The engine refused the change: " + "; ".join(engine.reasons)}
+                )  # fmt: skip
+        info = DesignInfo(
+            title=brief.name,
+            request=q.message,
+            reply=outcome.reply,
+            changes=outcome.changes,
+            assumptions=brief.assumptions,
+            brief_uri="",
+            edits=engine.proposal.edits if engine else [],
+            decision=engine.decision if engine else None,
+            engine_reasons=engine.reasons if engine else [],
+        )
+        run_id = self._start_design(brief, info, q.run_id)
+        return reply.model_copy(update={"run_id": run_id, "assumptions": brief.assumptions, "engine": engine})
+
+    def _start_design(self, brief: PlanBrief, info: DesignInfo, parent: str | None) -> str:
+        """Start a floor-plan run for ``brief``. A change (``parent``) is checked against what the earlier
+        plan meant to keep (stage D4, OD-87)."""
+        assert self.plans is not None
         run_id = f"run-{uuid.uuid4().hex[:8]}"
         data = brief.model_dump_json(indent=2).encode()
         with self.write_lock:
@@ -560,20 +638,12 @@ class Console:
             file_id=hashlib.sha256(data).hexdigest(), version=commit, handle="brief", confidence=1.0
         )
         art = Artifact(kind="floor_plan_brief", uri=uri, schema_version=PLAN_SCHEMA_VERSION, sources=[source])
-        info = DesignInfo(
-            title=brief.name,
-            request=q.message,
-            reply=outcome.reply,
-            changes=outcome.changes,
-            assumptions=brief.assumptions,
-            brief_uri=uri,
-        )
+        info = info.model_copy(update={"brief_uri": uri})
         # Text a person types is treated like an upload: client data (OD-39).
         params = {"data_class": "client", "domain_pack": FLOOR_PLAN_PACK, "pipeline": FLOOR_PLAN}
-        if q.run_id is not None:
-            # A change: the new plan is checked against what the earlier one meant to keep (stage D4, OD-87).
+        if parent is not None:
             earlier = [
-                r.artifact.uri for r in self.catalogue.by_run(q.run_id) if r.artifact.kind == "design_intent"
+                r.artifact.uri for r in self.catalogue.by_run(parent) if r.artifact.kind == "design_intent"
             ]
             if earlier:
                 params["previous_intent"] = earlier[-1]
@@ -583,7 +653,7 @@ class Console:
             data_class="client",
             params=params,
             started=time.time(),
-            parent=q.run_id,
+            parent=parent,
         )
         self._record(rec)
         self.running.add(run_id)
@@ -591,7 +661,96 @@ class Console:
         threading.Thread(
             target=self._work, args=(run_id, lambda: plans.start(run_id, [art], params)), daemon=True
         ).start()
-        return reply.model_copy(update={"run_id": run_id, "assumptions": brief.assumptions})
+        return run_id
+
+    # -- stage D7 (OD-90): AI proposes, the engine disposes ---------------------------------------------
+
+    def _intent_of(self, run_id: str) -> DesignIntent | None:
+        uris = [r.artifact.uri for r in self.catalogue.by_run(run_id) if r.artifact.kind == "design_intent"]
+        return DesignIntent.model_validate_json(self.fabric.read(uris[-1])) if uris else None
+
+    def design_context(self, run_id: str) -> dict:
+        """A designed run's brief, what it means to keep, and the project's start: the first run of its
+        line, the person's words then, the values they stated and what that first plan meant to keep."""
+        info = self.designs[run_id]
+        chain: list[str] = []
+        cur: str | None = run_id
+        while cur is not None and cur in self.designs and cur not in chain:
+            chain.append(cur)
+            cur = self.parent.get(cur)
+        first = chain[-1]
+        first_info = self.designs[first]
+        first_brief = PlanBrief.model_validate_json(self.fabric.read(first_info.brief_uri))
+        origin_intent = self._intent_of(first)
+        stated = sorted(stated_keys(first_brief))
+        return {
+            "brief": PlanBrief.model_validate_json(self.fabric.read(info.brief_uri)),
+            "previous": self._intent_of(run_id),
+            "origin_intent": origin_intent,
+            "stated": stated,
+            "origin": Origin(
+                run_id=first,
+                request=first_info.request,
+                intents=len(origin_intent.intents) if origin_intent else 0,
+                brief_sha256=hashlib.sha256(first_brief.model_dump_json().encode()).hexdigest(),
+                stated=stated,
+            ),
+        }
+
+    def propose(self, run_id: str, q: ProposeRequest) -> tuple[DesignProposals, float]:
+        """The engine's proposals for a designed run (and the person's, and the model's when asked), each
+        validated, verified on the whole design and disposed of."""
+        ctx = self.design_context(run_id)
+        spent: list[float] = []
+        model = model_proposer(self.gateway(), "client", run_id, spent) if q.ask_model else None
+        person = [proposal("person", edits) for edits in q.person if edits]
+        result = propose_and_dispose(
+            run_id,
+            ctx["brief"],
+            FLOOR_PLAN_PACK,
+            previous=ctx["previous"],
+            locked=q.locked,
+            set_aside=q.set_aside,
+            chosen=q.chosen,
+            proposals=person,
+            origin=ctx["origin_intent"],
+            depth=q.depth,
+            stated=ctx["stated"],
+            model=model,
+            origin_request=ctx["origin"].request,
+        )
+        result.origin = ctx["origin"]
+        return result, sum(spent)
+
+    def accept(self, run_id: str, q: AcceptRequest) -> AcceptReply:
+        """The person accepts edits: the engine disposes of them once more as the person's own change
+        (held to R1 to R4), and a run that fits starts as a change to ``run_id``. ``EditError`` when the
+        engine rejects them."""
+        ctx = self.design_context(run_id)
+        p = proposal("person", q.edits, title=q.title or "")
+        base = assess(ctx["brief"], FLOOR_PLAN_PACK, origin=ctx["origin_intent"])
+        d = dispose(p, base, q.locked, ctx["previous"], FLOOR_PLAN_PACK, requested=True,
+                    origin=ctx["origin_intent"], stated=ctx["stated"])  # fmt: skip
+        if d.decision == "rejected" or d.brief is None:
+            raise EditError("; ".join(d.reasons) or "the engine rejected the change")
+        brief = settled(PlanBrief.model_validate(d.brief), q.edits)
+        info = DesignInfo(
+            title=brief.name,
+            request=f"Accepted: {p.title}",
+            reply="; ".join(d.reasons),
+            changes=d.changes,
+            assumptions=brief.assumptions,
+            brief_uri="",
+            source="proposal",
+            edits=list(q.edits),
+            reviewer=q.reviewer,
+            decision=d.decision,
+            engine_reasons=d.reasons,
+        )
+        new = self._start_design(brief, info, run_id)
+        with self.write_lock:
+            self.fabric.write(new, "fp_propose", "accepted.json", d.model_dump_json(indent=2).encode())
+        return AcceptReply(run_id=new, disposition=d)
 
     def design_history(self, run_id: str) -> list[DesignInfo]:
         """The design-chat turns that led to a floor-plan run, oldest first."""
@@ -1253,6 +1412,36 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - provider errors: report the type, never the request
             raise HTTPException(status_code=502, detail=provider_failure(exc)) from exc
+
+    def _designed(run_id: str) -> None:
+        if console.plans is None:
+            raise HTTPException(status_code=503, detail="the floor-plan block is not installed")
+        if run_id not in console.designs:
+            if console.is_read(run_id):
+                raise HTTPException(status_code=409, detail=f"run {run_id} was read from a drawing")
+            raise HTTPException(status_code=404, detail=f"run {run_id} was not designed")
+
+    @app.post("/api/designs/{run_id}/proposals", response_model=DesignProposals)
+    def design_proposals(run_id: str, body: ProposeRequest) -> DesignProposals:
+        """AI proposes, the engine disposes (stage D7, OD-90): proposals for a designed run, each validated,
+        verified on the whole design and approved, referred or rejected, with foresight paths."""
+        _designed(run_id)
+        if body.ask_model and not console.chat_status().available:
+            raise HTTPException(status_code=503, detail=console.chat_status().reason)
+        try:
+            result, _cost = console.propose(run_id, body)
+        except GatewayError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return result
+
+    @app.post("/api/designs/{run_id}/accept", response_model=AcceptReply)
+    def design_accept(run_id: str, body: AcceptRequest) -> AcceptReply:
+        """The person accepts edits; the engine checks them once more and a new run starts as a change."""
+        _designed(run_id)
+        try:
+            return console.accept(run_id, body)
+        except EditError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/runs/{run_id}/design", response_model=list[DesignInfo])
     def design(run_id: str) -> list[DesignInfo]:

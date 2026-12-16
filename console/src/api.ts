@@ -4,9 +4,12 @@ import type {
   CitedAnswer,
   DesignChatReply,
   DesignInfo,
+  DesignProposals,
+  Disposition,
   FeatureEdit,
   LineageRecord,
   Mesh,
+  ProposeRequest,
   QueueItem,
   RunEvent,
   RunSummary,
@@ -100,6 +103,19 @@ export const api = {
       body: JSON.stringify({ message, run_id: runId, history }),
     }).then((r) => json<DesignChatReply>(r)),
   design: (id: string) => fetch(`/api/runs/${id}/design`).then((r) => json<DesignInfo[]>(r)),
+  // Stage D7 (OD-90): the engine's proposals for a designed plan, each disposed of; accepting starts a run.
+  proposals: (id: string, body: ProposeRequest) =>
+    fetch(`/api/designs/${id}/proposals`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((r) => json<DesignProposals>(r)),
+  acceptProposal: (id: string, edits: string[], locked: string[], reviewer: string) =>
+    fetch(`/api/designs/${id}/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ edits, locked, reviewer }),
+    }).then((r) => json<{ run_id: string; disposition: Disposition }>(r)),
   planDxfUrl: (id: string) => `/api/runs/${id}/plan.dxf`,
 };
 
