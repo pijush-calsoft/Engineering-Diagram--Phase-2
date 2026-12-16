@@ -101,10 +101,10 @@ SAMPLE_SUFFIXES |= {".png", ".jpg", ".jpeg", ".tif", ".tiff"}  # scans (ADR-0007
 CONSTRUCTION_SAMPLE_PREFIX = "con-"  # samples from edp_eval.synth.construction run with that domain pack
 FLOOR_PLAN = "floor_plan"  # the floor-plan pipeline (OD-79)
 FLOOR_PLAN_PACK = "residential"
-PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_report")
+PLAN_BLOCKS = ("fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report")
 FLOOR_PLAN_READ = "floor_plan_read"  # a floor-plan drawing read into a plan (phase C, OD-82)
 READING_BLOCK = "b2_interpretation"  # stops for the reading review when a run asks (edp_kit.readings)
-READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_report")
+READ_BLOCKS = ("fp_read", "fp_checks", "fp_structure", "fp_verify", "fp_report")
 FLOOR_PLAN_SAMPLE_PREFIX = "fp-"  # samples from edp_eval.synth.floorplans: the reading pipeline
 # The layout's own check of a brief in the chat, before any run: its locators are never stored.
 CHECK_SOURCE = SourceLocator(file_id="design-chat-check", version="none", confidence=1.0)

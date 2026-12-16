@@ -464,9 +464,31 @@ class _Order:
                     self.after(task_id(rm.id), room_floor, "its floor slab is in", "convention")
                 if roof is not None and rm.level == max(self.levels, default=0):
                     self.after(task_id(rm.id), task_id(roof.id), "the roof is over it", "convention")
+        if self.on("one_crew_per_wall_line"):
+            self.wall_lines()
         for t in tasks.values():  # anything left with nothing before it starts after the setting out
             if not t.after and t.id != SET_OUT:
                 self.after(t.id, SET_OUT, "after the setting out", "convention")
+
+    def wall_lines(self) -> None:
+        """One wall drawn in pieces (an ``inline`` junction in the graph) is built, and dug, by one crew from
+        one end to the other: each piece after the one before it along the line. Without this the pieces
+        would be built side by side and the same wall would take less time drawn in pieces than whole
+        (found by the validation suite, stage D6)."""
+        walls = {w.id: w for w in self.plan.walls}
+        pairs = [
+            (lk.source, lk.target)
+            for lk in self.graph.links
+            if lk.relation == "joins" and lk.attributes.get("kind") == "inline"
+            and lk.source in walls and lk.target in walls
+        ]  # fmt: skip
+        for a, b in pairs:
+            first, then = sorted((walls[a], walls[b]), key=lambda w: min(tuple(w.start), tuple(w.end)))
+            self.after(task_id(then.id), task_id(first.id), f"the same wall line as {first.id}, one crew",
+                       "convention")  # fmt: skip
+            fa, fb = task_id(f"F.{first.id}"), task_id(f"F.{then.id}")
+            if fa in self.tasks and fb in self.tasks:
+                self.after(fb, fa, f"the same wall line as {first.id}, one crew", "convention")
 
     def name_of(self, part: str) -> str:
         c = self.components.get(part)

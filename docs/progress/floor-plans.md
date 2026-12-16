@@ -20,7 +20,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | D3 | Design and build order: a construction sequence from the dependency and load graphs | **Built 2026-12-14** (OD-86) |
 | D4 | Design intent: why each part is as it is, kept as constraints checked on every change | **Built 2026-12-14** (OD-87) |
 | D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | **Built 2026-12-15** (OD-88) |
-| D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | Not started |
+| D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | **Built 2026-12-16** (OD-89); measured drawings still to come |
 
 ## 1. Phase A (2026-12-02)
 
@@ -162,7 +162,7 @@ verification and validation. Staged D1 to D6 (table above); D1 is the base the o
 
 - A slab `rests_on` every wall of the level below: that link is geometry. Which walls carry how much is stage D2's load path (§5).
 - No stair flights in the graph; D2 infers beams, columns and foundations in its own artifact, not as graph components.
-- Inconsistencies are noted, not stopped on; stage D6 decides which stop a run.
+- Inconsistencies are noted, not stopped on; stage D6 decides which stop a run. (D6: a disagreement between results stops the run, `CROSS_CHECK_FAILED`; the component notes stay information, §9.)
 
 ## 5. Stage D2: load path, routes and dependencies (2026-12-14, OD-85)
 
@@ -218,7 +218,7 @@ verification and validation. Staged D1 to D6 (table above); D1 is the base the o
 ### Limits
 
 - An order, not a programme: placeholder rates and curing waits, unlimited crews, no weather, procurement, inspections or services (OD-80).
-- Each wall is one task (no lifts or courses); a lintel is set after its whole wall; beams under walls above are cast with the storey under them.
+- Each wall is one task (no lifts or courses); a lintel is set after its whole wall; beams under walls above are cast with the storey under them. Since stage D6 the pieces of one wall line are built one after another (§9), which lengthens the figures above (`fp-a-000.dxf`: 44.4 to 45.7 days).
 - Design phases are a convention to show loops; edits are not yet held to them (stage D4, design intent).
 
 ## 7. Stage D4: design intent (2026-12-14, OD-87)
@@ -272,6 +272,41 @@ verification and validation. Staged D1 to D6 (table above); D1 is the base the o
 - No building code: every clause is empty and every value illustrative (OD-80). The rule base is ready to take clauses when one is chosen.
 - Rule values stay in `rules.json`; `knowledge.json` describes them. Moving them in would make one file the rule base but change every rule locator.
 - Only the residential pack has a rule base; the report does not yet print rule reasons.
+
+## 9. Stage D6: verification and validation (2026-12-16, OD-89)
+
+*Verification*: does a run meet the requirements, on its own evidence, and do its results agree with one another? *Validation*: does a plan read from a drawing give the same analysis as the plan the drawing was made from?
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Requirements register: 13 requirements (10 on the design, 3 on the platform), each with the evidence a run gives for it (rule results by family, slab panels, the load balance, load-path, build-order and rule-base notes that must be absent, intent changes that must not be broken, the rule base's relations, cross-checks) and the tests that verify that evidence | `domain_packs/residential/requirements.json` |
+| Contract (additive): `verification`, schema 0.1.0: each requirement with its verdict (met, not met, checked elsewhere, not applicable) and evidence; each cross-check with what it compared | `contracts/src/edp_contracts/artifacts/verification.py`, `contracts/schemas/` |
+| Ten cross-checks, each recomputing one result from another: graph parts against the plan; every result about the same plan; floor area against the rooms; load put on against load at the foundations, and against the transfers into them; every part built by one task; every task after what it waits for, plus curing; a rule result for every part each rule names; every part named by an intent or rule in the graph; every element traced to a source; the slab solver within 15 % of the thin-plate solution | `blocks/floorplan/src/edp_floorplan/verify.py` |
+| `fp_verify`, a new block between the slab check and the report in both floor-plan pipelines. A failed cross-check stops the run (`CROSS_CHECK_FAILED`, review): the platform contradicts itself. Requirements not met are information (`REQUIREMENTS_NOT_MET`), since the rule, slab and intent failures behind them already stop the run where they are found. A pack without requirements runs the cross-checks only (`REQUIREMENTS_SKIPPED`) | `checks_blocks.py`, `orchestrator/src/edp_orchestrator/server.py`, `blocks/floorplan/pyproject.toml` |
+| Validation suite: reads each drawing of a labelled set and runs every analysis on both the read plan and the label's plan, then compares graph, load path, build order, intent, rules, slabs, requirements and cross-checks. Walls are compared as straight wall lines, so one wall drawn in pieces and the same wall drawn whole agree | `eval/src/edp_eval/suites/floorplan_vv.py` |
+| Fix found by the validation: one wall drawn in pieces was built faster than the same wall whole, because unlimited crews built the pieces side by side. Site convention `one_crew_per_wall_line` (on by default) builds and digs the pieces of one wall line one after another | `sequence.py`, `domain_packs/residential/sequence.json` |
+| Console: **Verification** in the pipeline; in the Plan tab, the requirements with their verdicts (open one for its evidence and its tests) and the cross-checks with what each compared | `console/src/components/VerificationView.tsx`, `PlanPanel.tsx`, `Pipeline.tsx`, `types.ts`, `styles.css` |
+
+Which flags stop a run, as of D6: rule failures (`RULE_FAILED`), slab deflection over its limit, a broken intent (`INTENT_BROKEN`), a pack that contradicts itself (`PACK_INCONSISTENT`), results that disagree (`CROSS_CHECK_FAILED`) and the report sign-off. The component, load-path, build-order and knowledge notes stay information; each is evidence for a requirement, so a note that matters shows there as "not met".
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_verify.py` | 5 passed: the ten cross-checks hold on the generated house and on its drawing read back; nine design requirements are met, the change requirement is not applicable and the reading requirement is left to the suite; each of nine edits (a part gone from the graph, the area total, the foundation load, a task gone, a task moved early, a rule result gone, another plan's result, a slab solver off by double, a room with no source) fails its own cross-check and no other (a task gone also fails the order check, since what waited for it waits for nothing); a failed rule and a broken intent make their requirements not met with the failing evidence named; every test the register names exists; the block writes the verification, stops for review on a disagreement and runs without requirements, saying so |
+| `uv run pytest eval/tests/test_eval_floorplan_vv.py` | 2 passed: all 12 synthetic drawings read and agree with their labels on every comparison; 8 of them draw an exterior wall in pieces that reads back as one, with the same wall lines and the same build days |
+| `uv run python -m edp_eval.suites.floorplan_vv --golden eval/golden/data/floorplans` | 12 drawings, 12 read, 12 agree. Before the wall-line convention the same run found 8 build orders 0.9 to 2.0 days apart |
+| A cross-check on the design chat's 2-bed flat (orchestrator test) | First caught a ground slab 0.01 day "early". The cause was rounding: days are published to two decimals. The order check now allows 0.01 day |
+| Console, `fp-a-000.dxf` read, approved | Pipeline shows Verification done; Plan tab: 11 requirements met, 0 not met, 2 checked elsewhere or not applicable; 10 of 10 cross-checks agree (320 order links, 163 named parts, 115 sources compared); reachability lists 15 pieces of evidence. No console errors |
+
+### Limits
+
+- The labels are synthetic: the plans the drawings were made from, not measured buildings. The suite runs unchanged on any labelled folder; measured drawings with their own surveyed plans are still needed (OD-7, OD-82).
+- The design requirements stand on illustrative rules (OD-80); the register is the platform's, not a client's.
+- A requirement's evidence is what one run gives; requirements on changes are only judged on change runs, and the reading requirement only by the suite.
+- The report does not yet print the verification.
 
 ## Pending (all phases)
 

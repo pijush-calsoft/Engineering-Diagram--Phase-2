@@ -2754,3 +2754,32 @@ circle.env-hit:focus-visible {
   list-style: none;
   font-size: 0.9rem;
 }
+
+/* Verification (floor-plan stage D6, OD-89): requirements with their verdicts, and the cross-checks. */
+.plan-verification h3 { margin-top: 12px; }
+.requirements, .cross-checks, .evidence { list-style: none; margin: 0; padding: 0; }
+.requirement { border-bottom: 1px solid var(--rule); padding: 4px 0; }
+.requirement-head {
+  display: grid;
+  grid-template-columns: 3.2em 1fr auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.requirement-id { font-variant-numeric: tabular-nums; opacity: 0.7; }
+.verdict { font-size: 0.8rem; padding: 1px 6px; border-radius: 8px; white-space: nowrap; border: 1px solid currentColor; }
+.verdict-met { color: var(--trace); }
+.verdict-not_met { color: var(--redline); font-weight: 600; }
+.verdict-not_evidenced, .verdict-not_applicable { color: var(--graphite); }
+.requirement > p, .evidence { margin: 2px 0 0 3.7em; }
+.evidence li { font-size: 0.9rem; }
+.evidence li.fails, .cross-checks li.fails, .plan-verification .fails { color: var(--redline); }
+.cross-checks li { padding: 2px 0; font-size: 0.92rem; }
+.cross-mark { display: inline-block; width: 1em; }

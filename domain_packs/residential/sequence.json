@@ -9,6 +9,7 @@
     "slab_after_lintels": true,
     "openings_after_roof": true,
     "fit_out_after_closed_in": true,
+    "one_crew_per_wall_line": true,
     "note": "each convention adds 'after' links of kind convention; turning one off removes them"
   },
   "curing_days": {

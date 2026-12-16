@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Flag, FloorPlan, PlanChecks, RunView, SignedRecord, SlabChecks } from "../types";
+import type { Flag, FloorPlan, PlanChecks, RunView, SignedRecord, SlabChecks, Verification } from "../types";
+import { VerificationSection } from "./VerificationView";
 
 // Plan tab (OD-79): the current review stop (design, rule checks, slab checks, or the report's sign-off),
 // the rule results, the slab panels, the room schedule and totals, and the downloads. Sizes, rules and
@@ -47,6 +48,9 @@ const FLAG_TEXT: Record<string, string> = {
   PACK_INCONSISTENT: "Pack contradicts itself",
   KNOWLEDGE_NOTES: "Pack rule base notes",
   KNOWLEDGE_SKIPPED: "Pack rule base not read",
+  CROSS_CHECK_FAILED: "Results disagree with one another",
+  REQUIREMENTS_NOT_MET: "Requirements not met",
+  REQUIREMENTS_SKIPPED: "Pack has no requirements",
 };
 
 const STOP_TEXT: Record<string, string> = {
@@ -54,6 +58,7 @@ const STOP_TEXT: Record<string, string> = {
   fp_read: "Review the reading",
   fp_checks: "Review the rule checks",
   fp_structure: "Review the slab checks",
+  fp_verify: "Review the cross-checks",
   fp_report: "Sign off the report",
 };
 
@@ -75,11 +80,13 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
   const [reviewer, setReviewer] = useState("");
   const [checks, setChecks] = useState<PlanChecks | null>(null);
   const [slabs, setSlabs] = useState<SlabChecks | null>(null);
+  const [verification, setVerification] = useState<Verification | null>(null);
   const [signed, setSigned] = useState<SignedRecord | null>(null);
   const artifacts = view?.artifacts ?? [];
   const uriOf = (kind: string) => artifacts.find((a) => a.kind === kind && a.uri.startsWith("fabric://"))?.uri;
   const checksUri = uriOf("plan_checks");
   const slabsUri = uriOf("slab_checks");
+  const verificationUri = uriOf("verification");
   const hasReport = !!uriOf("pdf");
   const state = view?.status.state;
 
@@ -91,6 +98,10 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
     setSlabs(null);
     if (slabsUri) api.artifact<SlabChecks>(slabsUri).then(setSlabs).catch(() => undefined);
   }, [slabsUri]);
+  useEffect(() => {
+    setVerification(null);
+    if (verificationUri) api.artifact<Verification>(verificationUri).then(setVerification).catch(() => undefined);
+  }, [verificationUri]);
   useEffect(() => {
     setSigned(null);
     if (state === "completed" && hasReport) api.signed(runId).then(setSigned).catch(() => undefined);
@@ -256,6 +267,8 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
           )}
         </table>
       )}
+
+      {verification && <VerificationSection v={verification} />}
 
       <table className="room-schedule">
         <caption>Room schedule</caption>

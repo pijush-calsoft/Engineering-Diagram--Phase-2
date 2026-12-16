@@ -647,3 +647,40 @@ export interface DomainKnowledge {
   relations: PackRelation[];
   issues: { code: string; message: string; at: string | null }[];
 }
+
+// Verification (floor-plan stage D6, OD-89): the run against the pack's requirements, and its results
+// against one another.
+export interface VerificationEvidence {
+  kind: string;
+  ref: string;
+  passed: boolean;
+  message: string;
+}
+
+export interface RequirementResult {
+  id: string;
+  kind: string;
+  level: string;
+  statement: string;
+  verdict: "met" | "not_met" | "not_evidenced" | "not_applicable";
+  evidence: VerificationEvidence[];
+  tests: string[];
+  validated_by: string | null;
+  note: string;
+}
+
+export interface CrossCheck {
+  id: string;
+  statement: string;
+  passed: boolean | null;
+  detail: string;
+  checked: number;
+}
+
+export interface Verification {
+  schema_version: string;
+  plan_uri: string | null;
+  requirements: RequirementResult[];
+  cross_checks: CrossCheck[];
+  summary: Record<string, number>;
+}
