@@ -16,6 +16,7 @@ export const BLOCK_META: Record<string, { title: string; output: string }> = {
   fp_read: { title: "Read the plan", output: "plan and 3D model" },
   fp_checks: { title: "Room and layout rules", output: "rule checks" },
   fp_structure: { title: "Slab check", output: "slab deflections" },
+  fp_verify: { title: "Verification", output: "requirements and cross-checks" },
   fp_report: { title: "Floor-plan report", output: "report" },
 };
 

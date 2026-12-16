@@ -1,0 +1,148 @@
+{
+  "pack": "residential",
+  "file": "requirements.json",
+  "illustrative": true,
+  "status": "What a residential floor plan and the platform's handling of it must do (stage D6, OD-89), each traced to the evidence a run gives (rule results, slab checks, the load path, the build order, design intent, the rule base, cross-checks) and to the tests that verify it. The design requirements stand on the illustrative rules (OD-80); they are the platform's own, not a client's.",
+  "requirements": [
+    {
+      "id": "FP-1",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every room is big enough and wide enough for its use",
+      "evidence": [{ "rules": ["min_area_m2.*", "min_width_m.*"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_checks.py::test_generated_house_meets_every_illustrative_rule",
+        "blocks/floorplan/tests/test_fp_checks.py::test_small_rooms_narrow_doors_and_a_bedroom_through_a_bedroom_fail"
+      ]
+    },
+    {
+      "id": "FP-2",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every door and the entrance are wide enough to pass",
+      "evidence": [{ "rules": ["min_door_width_mm", "min_entrance_width_mm"] }],
+      "tests": ["blocks/floorplan/tests/test_fp_checks.py::test_small_rooms_narrow_doors_and_a_bedroom_through_a_bedroom_fail"]
+    },
+    {
+      "id": "FP-3",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every habitable room gets daylight",
+      "evidence": [{ "rules": ["min_window_to_floor"] }],
+      "tests": ["blocks/floorplan/tests/test_fp_checks.py::test_generated_house_meets_every_illustrative_rule"]
+    },
+    {
+      "id": "FP-4",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every storey is tall enough to stand and move in",
+      "evidence": [{ "rules": ["min_clear_height_mm"] }],
+      "tests": ["blocks/floorplan/tests/test_fp_checks.py::test_generated_house_meets_every_illustrative_rule"]
+    },
+    {
+      "id": "FP-5",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every room can be reached from the entrance, and bedrooms without passing through another bedroom",
+      "evidence": [
+        { "rules": ["access.reachable", "access.bedroom_private"] },
+        { "flow_issues_absent": ["ROOM_UNREACHABLE"] }
+      ],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_checks.py::test_a_room_with_no_door_is_unreachable",
+        "blocks/floorplan/tests/test_fp_flows.py::test_every_room_has_a_route_from_the_entrance_through_doors_and_stairs",
+        "blocks/floorplan/tests/test_fp_flows.py::test_routes_avoid_private_rooms_and_say_when_they_cannot"
+      ]
+    },
+    {
+      "id": "FP-6",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every storey with bedrooms has a bathroom or WC, and every storey has a stair when there is more than one",
+      "evidence": [{ "rules": ["access.wet_room", "access.stair"] }],
+      "tests": ["blocks/floorplan/tests/test_fp_checks.py::test_generated_house_meets_every_illustrative_rule"]
+    },
+    {
+      "id": "FP-7",
+      "kind": "design",
+      "level": "must",
+      "statement": "Every floor and roof slab bends less than its limit",
+      "evidence": [{ "slabs": true }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_checks.py::test_slab_panels_cover_every_room_below_each_slab",
+        "blocks/floorplan/tests/test_fp_checks.py::test_slab_over_its_limit_stops_for_review"
+      ]
+    },
+    {
+      "id": "FP-8",
+      "kind": "design",
+      "level": "must",
+      "statement": "All load reaches the ground through walls, beams, columns and footings",
+      "evidence": [{ "load_balance": true }, { "flow_issues_absent": ["COLUMN_INFERRED"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_flows.py::test_every_load_reaches_the_foundations_and_each_part_passes_on_what_it_holds",
+        "blocks/floorplan/tests/test_fp_flows.py::test_a_wall_with_nothing_under_it_gets_a_beam_and_a_beam_with_nothing_under_it_gets_columns"
+      ]
+    },
+    {
+      "id": "FP-9",
+      "kind": "design",
+      "level": "should",
+      "statement": "The plan can be built in an order that respects its load path and the site's conventions",
+      "evidence": [{ "sequence_issues_absent": ["ORDER_CYCLE", "STAGE_OUT_OF_ORDER"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_sequence.py::test_what_carries_a_load_is_built_before_what_it_carries",
+        "blocks/floorplan/tests/test_fp_sequence.py::test_a_loop_in_the_order_is_reported_and_every_task_still_gets_a_place"
+      ]
+    },
+    {
+      "id": "FP-10",
+      "kind": "design",
+      "level": "must",
+      "statement": "A change keeps what the earlier plan meant to keep, unless the change asks otherwise",
+      "when": "change",
+      "evidence": [{ "intent_changes_not": ["broken"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_intent.py::test_a_change_that_breaks_an_intent_says_which_and_by_how_much",
+        "blocks/floorplan/tests/test_fp_intent.py::test_what_the_request_took_away_is_not_reported_as_broken"
+      ]
+    },
+    {
+      "id": "FP-11",
+      "kind": "platform",
+      "level": "must",
+      "statement": "The pack's settings agree with its rules, and every value in it is described",
+      "evidence": [{ "relations": true }, { "knowledge_issues_absent": ["SETTING_UNDESCRIBED", "SETTING_MISSING", "UNIT_MISMATCH", "UNKNOWN_ROOM_TYPE", "RULE_UNDESCRIBED", "RULE_NO_VALUE"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_knowledge.py::test_the_residential_rule_base_describes_every_value_and_its_relations_hold",
+        "blocks/floorplan/tests/test_fp_knowledge.py::test_a_pack_edit_that_breaks_a_relation_is_found"
+      ]
+    },
+    {
+      "id": "FP-12",
+      "kind": "platform",
+      "level": "must",
+      "statement": "The run's results agree with one another and every value traces to its source",
+      "evidence": [{ "cross_checks": ["*"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_verify.py::test_cross_checks_hold_on_a_designed_and_a_read_plan",
+        "blocks/floorplan/tests/test_fp_verify.py::test_a_result_that_disagrees_with_the_plan_fails_its_cross_check"
+      ]
+    },
+    {
+      "id": "FP-13",
+      "kind": "platform",
+      "level": "must",
+      "statement": "A plan read from a drawing gives the same analysis as the plan the drawing was made from",
+      "evidence": [],
+      "validated_by": "eval/src/edp_eval/suites/floorplan_vv.py",
+      "tests": [
+        "blocks/floorplan/tests/test_fp_components.py::test_a_read_plan_gives_the_same_graph_as_the_plan_it_was_drawn_from",
+        "blocks/floorplan/tests/test_fp_flows.py::test_a_read_plan_gives_the_same_flows_as_the_plan_it_was_drawn_from",
+        "blocks/floorplan/tests/test_fp_sequence.py::test_a_read_plan_gives_the_same_order_as_the_plan_it_was_drawn_from",
+        "blocks/floorplan/tests/test_fp_intent.py::test_a_read_plan_holds_the_same_intents_as_the_plan_it_was_drawn_from",
+        "eval/tests/test_eval_floorplan_vv.py::test_read_drawings_give_the_same_analysis_as_their_labels"
+      ]
+    }
+  ]
+}

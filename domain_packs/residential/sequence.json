@@ -1,0 +1,34 @@
+{
+  "pack": "residential",
+  "file": "sequence.json",
+  "illustrative": true,
+  "status": "Illustrative build-order conventions and output rates for floor plans (stage D3). No programme, contractor or code stands behind these values; they are placeholders that make an order and a rough schedule, not a construction programme (OD-80, OD-86).",
+  "conventions": {
+    "ground_slab_after_foundations": true,
+    "walls_on_floor_slab": true,
+    "slab_after_lintels": true,
+    "openings_after_roof": true,
+    "fit_out_after_closed_in": true,
+    "one_crew_per_wall_line": true,
+    "note": "each convention adds 'after' links of kind convention; turning one off removes them"
+  },
+  "curing_days": {
+    "slab": 7,
+    "foundation": 3,
+    "note": "the wait before building on a new slab or foundation; placeholders, not striking or loading times from a code"
+  },
+  "rates": {
+    "set_out_days": 1,
+    "foundation_m_per_day": 12,
+    "pad_days": 1,
+    "ground_slab_m2_per_day": 40,
+    "wall_m2_per_day": 12,
+    "column_days": 1,
+    "beam_days": 1,
+    "lintel_days": 0.25,
+    "slab_m2_per_day": 30,
+    "opening_days": 0.25,
+    "fit_out_m2_per_day": 8,
+    "note": "one crew's output; placeholders"
+  }
+}

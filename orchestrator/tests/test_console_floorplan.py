@@ -79,7 +79,7 @@ def test_floor_plan_pipeline_is_listed(env):
     c, _, _ = env
     blocks = c.get("/api/blocks").json()
     plan_blocks = [b["name"] for b in blocks if b["pipeline"] == "floor_plan"]
-    assert plan_blocks == ["fp_design", "fp_checks", "fp_structure", "fp_report"]
+    assert plan_blocks == ["fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
     assert sum(1 for b in blocks if b["pipeline"] == "drawing") == 8
 
 
@@ -109,11 +109,11 @@ def test_chat_creates_a_plan_then_an_edit_is_a_new_run(env, tmp_path):
     assert ok.status_code == 200
     view = wait(c, first["run_id"])
     blocks_run = [r["block"] for r in view["status"]["results"]]
-    assert blocks_run == ["fp_design", "fp_checks", "fp_structure", "fp_report"]
+    assert blocks_run == ["fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
     assert view["status"]["state"] == "awaiting_review"
     assert view["status"]["results"][-1]["flags"][0]["code"] == "SIGN_OFF_REQUIRED"
     kinds = {a["kind"] for a in view["artifacts"]}
-    assert {"plan_checks", "slab_checks", "report", "docx", "pdf"} <= kinds
+    assert {"plan_checks", "slab_checks", "verification", "report", "docx", "pdf"} <= kinds
     assert c.get(f"/api/runs/{first['run_id']}/report.pdf").content[:4] == b"%PDF"
     assert c.get(f"/api/runs/{first['run_id']}/signed").status_code == 404
     signed = c.post(
@@ -143,6 +143,14 @@ def test_chat_creates_a_plan_then_an_edit_is_a_new_run(env, tmp_path):
     kitchen = next(r for r in plan2.json()["rooms"] if r["name"] == "Kitchen")
     xs = [p[0] for p in kitchen["polygon"]]
     assert max(xs) - min(xs) == pytest.approx(4000.0)
+    # The new plan was checked against what the first meant to keep (stage D4): the kitchen's width changed
+    # because it was asked for.
+    first_intent = {a["kind"]: a["uri"] for a in view["artifacts"]}["design_intent"]
+    intent_uri2 = {a["kind"]: a["uri"] for a in view2["artifacts"]}["design_intent"]
+    intent2 = c.get("/api/artifact", params={"uri": intent_uri2}).json()
+    assert intent2["previous_uri"] == first_intent
+    verdicts = {ch["intent"]: ch["verdict"] for ch in intent2["changes"]}
+    assert verdicts["width:Kitchen@0"] == "new" and verdicts["exists:Kitchen@0"] == "kept"
     history = c.get(f"/api/runs/{second['run_id']}/design").json()
     assert [t["request"] for t in history] == ["a 2-bed flat", "make the kitchen 4 m wide"]
     # The first plan is unchanged and both survive a restart.
@@ -188,7 +196,7 @@ def test_an_uploaded_floor_plan_is_read_checked_and_reported(env, tmp_path):
     )
     drawing, _ = write_dxf(plan)
     blocks = [b["name"] for b in c.get("/api/blocks").json() if b["pipeline"] == "floor_plan_read"]
-    assert blocks == ["fp_read", "fp_checks", "fp_structure", "fp_report"]
+    assert blocks == ["fp_read", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
     started = c.post(
         "/api/runs", params={"pipeline": "floor_plan_read"}, files={"file": ("flat.dxf", drawing)}
     )
@@ -209,6 +217,7 @@ def test_an_uploaded_floor_plan_is_read_checked_and_reported(env, tmp_path):
         "fp_read",
         "fp_checks",
         "fp_structure",
+        "fp_verify",
         "fp_report",
     ]
     assert c.get(f"/api/runs/{run_id}/report.pdf").content[:4] == b"%PDF"

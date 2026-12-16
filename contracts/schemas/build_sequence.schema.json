@@ -1,0 +1,504 @@
+{
+  "$defs": {
+    "After": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "support",
+            "convention"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lag_days": {
+          "default": 0.0,
+          "title": "Lag Days",
+          "type": "number"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "reason",
+        "kind"
+      ],
+      "title": "After",
+      "type": "object"
+    },
+    "BuildTask": {
+      "properties": {
+        "after": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/After"
+          },
+          "title": "After",
+          "type": "array"
+        },
+        "critical": {
+          "title": "Critical",
+          "type": "boolean"
+        },
+        "duration_days": {
+          "title": "Duration Days",
+          "type": "number"
+        },
+        "finish_day": {
+          "title": "Finish Day",
+          "type": "number"
+        },
+        "float_days": {
+          "title": "Float Days",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "set_out",
+            "foundation",
+            "ground_slab",
+            "wall",
+            "column",
+            "beam",
+            "lintel",
+            "slab",
+            "opening",
+            "fit_out"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "start_day": {
+          "title": "Start Day",
+          "type": "number"
+        },
+        "step": {
+          "title": "Step",
+          "type": "integer"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "stage",
+        "step",
+        "duration_days",
+        "start_day",
+        "finish_day",
+        "float_days",
+        "critical"
+      ],
+      "title": "BuildTask",
+      "type": "object"
+    },
+    "DesignLoop": {
+      "description": "Dependencies from a later design phase back to an earlier one.",
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "example": {
+          "title": "Example",
+          "type": "string"
+        },
+        "kinds": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Kinds",
+          "type": "array"
+        },
+        "meaning": {
+          "title": "Meaning",
+          "type": "string"
+        },
+        "source_phase": {
+          "title": "Source Phase",
+          "type": "string"
+        },
+        "target_phase": {
+          "title": "Target Phase",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_phase",
+        "target_phase",
+        "count",
+        "kinds",
+        "example",
+        "meaning"
+      ],
+      "title": "DesignLoop",
+      "type": "object"
+    },
+    "DesignPhase": {
+      "properties": {
+        "components": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Components",
+          "type": "array"
+        },
+        "decides": {
+          "title": "Decides",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "order",
+        "decides",
+        "components"
+      ],
+      "title": "DesignPhase",
+      "type": "object"
+    },
+    "SequenceIssue": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "component": {
+          "title": "Component",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "component",
+        "message"
+      ],
+      "title": "SequenceIssue",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    },
+    "Stage": {
+      "properties": {
+        "finish_day": {
+          "title": "Finish Day",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "order": {
+          "title": "Order",
+          "type": "integer"
+        },
+        "start_day": {
+          "title": "Start Day",
+          "type": "number"
+        },
+        "tasks": {
+          "title": "Tasks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "order",
+        "tasks",
+        "start_day",
+        "finish_day"
+      ],
+      "title": "Stage",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "assumptions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "critical_path": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Critical Path",
+      "type": "array"
+    },
+    "design_loops": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DesignLoop"
+      },
+      "title": "Design Loops",
+      "type": "array"
+    },
+    "design_phases": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DesignPhase"
+      },
+      "title": "Design Phases",
+      "type": "array"
+    },
+    "flows_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Flows Uri"
+    },
+    "graph_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Graph Uri"
+    },
+    "issues": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SequenceIssue"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "plan_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Plan Uri"
+    },
+    "schema_version": {
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceLocator"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "stages": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Stage"
+      },
+      "title": "Stages",
+      "type": "array"
+    },
+    "tasks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BuildTask"
+      },
+      "title": "Tasks",
+      "type": "array"
+    },
+    "total_days": {
+      "default": 0.0,
+      "title": "Total Days",
+      "type": "number"
+    }
+  },
+  "title": "BuildSequence",
+  "type": "object"
+}

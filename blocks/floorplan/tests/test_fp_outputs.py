@@ -84,7 +84,16 @@ def test_block_writes_plan_drawing_and_model_and_stops_for_assumptions():
     result = FloorPlanDesign(store).run(BlockRequest(run_id="r1", inputs=[art]))
     assert result.status == "needs_review"
     kinds = {a.kind: a for a in result.outputs}
-    assert set(kinds) == {"floor_plan", "dxf", "plan_model"}
+    assert set(kinds) == {
+        "floor_plan",
+        "dxf",
+        "plan_model",
+        "building_graph",
+        "building_flows",
+        "build_sequence",
+        "design_intent",
+        "domain_knowledge",
+    }
     stored = FloorPlan.model_validate_json(store.files[kinds["floor_plan"].uri])
     assert stored.brief_uri == "mem://in/brief.json" and stored.drawing_handles
     codes = {f.code for f in result.flags}

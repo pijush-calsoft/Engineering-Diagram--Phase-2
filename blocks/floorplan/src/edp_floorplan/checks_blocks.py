@@ -17,13 +17,21 @@ from edp_b8_report.layout import signed_status
 from edp_b8_report.pdf_writer import to_pdf
 from edp_b8_report.signed import render_signed
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag
+from edp_contracts.artifacts.build_sequence import BuildSequence
+from edp_contracts.artifacts.building_flows import BuildingFlows
+from edp_contracts.artifacts.building_graph import BuildingGraph
+from edp_contracts.artifacts.design_intent import DesignIntent
+from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanChecks, SlabChecks
 from edp_contracts.artifacts.report import SCHEMA_VERSION as REPORT_SCHEMA
 from edp_contracts.artifacts.report import Report
-from edp_floorplan.pack import PACK, PackError, load_json
+from edp_contracts.artifacts.verification import SCHEMA_VERSION as VERIFICATION_SCHEMA
+from edp_floorplan.knowledge import domain_knowledge, load_pack
+from edp_floorplan.pack import PACK, PackError, PackJson, load_json
 from edp_floorplan.report import SECTION_TITLES, compose
 from edp_floorplan.rules import check_rules
 from edp_floorplan.structure import Solver, check_slabs
+from edp_floorplan.verify import Run, verify
 from edp_kit import ArtifactStore
 
 
@@ -78,7 +86,11 @@ class FloorPlanChecks(_StoreBlock):
         try:
             pack = load_json(_pack(req), "rules.json")
             plan = FloorPlan.model_validate_json(self.store.read(art.uri))
-            result = check_rules(plan, pack, art.uri)
+            try:
+                knowledge = domain_knowledge(load_pack(_pack(req)), plan)
+            except PackError:
+                knowledge = None  # a pack without knowledge.json: the rules run without reasons
+            result = check_rules(plan, pack, art.uri, knowledge)
         except PackError as exc:
             return self._failed(req, "PACK_INVALID", str(exc))
         uri = self.store.write(req.run_id, self.name, "plan_checks.json", result.model_dump_json().encode())
@@ -197,6 +209,100 @@ class SlabCheck(_StoreBlock):
                 "solver_version": result.solver_version,
                 "seconds": round(time.perf_counter() - started, 3),
             },
+        )
+
+
+class FloorPlanVerify(_StoreBlock):
+    """``fp_verify``: the run against the pack's requirements, and its results against one another (stage
+    D6, OD-89).
+
+    Takes every artifact the earlier blocks wrote; any but the plan may be missing, and a cross-check that
+    needs one says so. A cross-check that fails means the platform contradicts itself and stops the run
+    (``CROSS_CHECK_FAILED``). Requirements not met are noted (``REQUIREMENTS_NOT_MET``): the rule and slab
+    failures behind them have already stopped the run where they were found."""
+
+    name = "fp_verify"
+    version = "0.1.0"
+    accepts = {
+        "floor_plan",
+        "building_graph",
+        "building_flows",
+        "build_sequence",
+        "design_intent",
+        "domain_knowledge",
+        "plan_checks",
+        "slab_checks",
+    }
+    produces = {"verification"}
+
+    def _read(self, req: BlockRequest, kind: str, model):  # noqa: ANN001, ANN202
+        art = self._input(req, kind)
+        return None if art is None else model.model_validate_json(self.store.read(art.uri))
+
+    def run(self, req: BlockRequest) -> BlockResult:
+        started = time.perf_counter()
+        art = self._input(req, "floor_plan")
+        if art is None:
+            return self._failed(req, "PLAN_MISSING", "expected one floor_plan input")
+        run = Run(
+            FloorPlan.model_validate_json(self.store.read(art.uri)),
+            art.uri,
+            graph=self._read(req, "building_graph", BuildingGraph),
+            flows=self._read(req, "building_flows", BuildingFlows),
+            sequence=self._read(req, "build_sequence", BuildSequence),
+            intent=self._read(req, "design_intent", DesignIntent),
+            knowledge=self._read(req, "domain_knowledge", DomainKnowledge),
+            checks=self._read(req, "plan_checks", PlanChecks),
+            slabs=self._read(req, "slab_checks", SlabChecks),
+        )
+        flags: list[Flag] = []
+        try:
+            requirements: PackJson | None = load_json(_pack(req), "requirements.json")
+        except PackError as exc:
+            requirements = None
+            flags.append(
+                Flag(
+                    code="REQUIREMENTS_SKIPPED",
+                    severity="info",
+                    message=f"The pack has no requirements, so only the cross-checks ran: {exc}",
+                )
+            )
+        result = verify(run, requirements)
+        uri = self.store.write(req.run_id, self.name, "verification.json", result.model_dump_json().encode())
+        failed = [c for c in result.cross_checks if c.passed is False]
+        if failed:
+            flags.append(
+                Flag(
+                    code="CROSS_CHECK_FAILED",
+                    message=f"{len(failed)} of the run's results disagree with one another: "
+                    + "; ".join(f"{c.statement} ({c.detail})" for c in failed[:5]),
+                    severity="review",
+                )
+            )
+        unmet = [r for r in result.requirements if r.verdict == "not_met"]
+        if unmet:
+            flags.append(
+                Flag(
+                    code="REQUIREMENTS_NOT_MET",
+                    message=f"{len(unmet)} of {len(result.requirements)} requirements are not met: "
+                    + "; ".join(f"{r.id} {r.statement}" for r in unmet[:5]),
+                    severity="info",
+                )
+            )
+        sources = [art.sources[0]] if art.sources else []
+        return BlockResult(
+            run_id=req.run_id,
+            status="needs_review" if failed else "ok",
+            outputs=[
+                Artifact(
+                    kind="verification",
+                    uri=uri,
+                    schema_version=VERIFICATION_SCHEMA,
+                    sources=[*sources, *result.sources],
+                )
+            ],
+            flags=flags,
+            metrics={**result.summary, "seconds": round(time.perf_counter() - started, 4)},
         )
 
 

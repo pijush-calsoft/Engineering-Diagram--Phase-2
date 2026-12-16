@@ -1,0 +1,36 @@
+{
+  "pack": "residential",
+  "file": "flows.json",
+  "illustrative": true,
+  "status": "Illustrative load-path and circulation settings for floor plans (stage D2). No building code has been chosen for floor plans; the values are placeholders that make the analysis run, not checked values (OD-80, OD-85). Slab loads come from structure.json.",
+  "walls": {
+    "density_kN_m3": 20,
+    "source": "EN 1991-1-1 Table A.1 lists masonry from about 12 to 27 kN/m3 by material; 20 is a placeholder for an unnamed masonry"
+  },
+  "spans": {
+    "one_way_ratio": 2.0,
+    "source": "EN 1992-1-1 5.3.1(5): a slab supported on four edges may be taken as one-way when the longer span is more than twice the shorter",
+    "edge_wall_cover": 0.5,
+    "edge_wall_cover_note": "a room edge with walls along less than this share of its length gets a beam"
+  },
+  "walls_on_walls": {
+    "min_support": 0.9,
+    "note": "a wall with walls under less than this share of its length gets a beam under it"
+  },
+  "foundations": {
+    "strip_projection_mm": 150,
+    "pad_size_mm": 900,
+    "note": "a strip footing runs this far past each face of its wall; a pad is this square. Drawing sizes only, placeholders, not designed"
+  },
+  "lintels": {
+    "bearing_mm": 150,
+    "note": "each end of a lintel rests this far into the wall beside the opening; a placeholder"
+  },
+  "routes": {
+    "private_types": ["bedroom", "bathroom", "wc"],
+    "stair_flight_mm": 3600,
+    "stair_note": "walking length of one flight between storeys; the layout pack's stair_clear_length",
+    "max_route_m": 30,
+    "max_route_note": "a route from the entrance longer than this is noted; a placeholder, not an escape-distance limit"
+  }
+}

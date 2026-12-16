@@ -706,6 +706,7 @@ button.layer[aria-pressed="true"] {
 .side {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); /* the column, not the tab labels, sets the width */
   border-left: 1px solid var(--rule);
   min-height: 0;
 }
@@ -2522,3 +2523,263 @@ circle.env-hit:focus-visible {
   padding: 0.5rem;
   margin: 0.4rem 0;
 }
+
+/* Components (stage D1): the building graph as a tree and a card of links. */
+.components-panel h2 {
+  margin-bottom: 4px;
+}
+.component-tree,
+.component-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.component-tree {
+  margin: 10px 0;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--line, #dfe3e2);
+  border-radius: 6px;
+  padding: 4px 0;
+}
+.component-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+}
+.component-row.on {
+  background: var(--trace-wash);
+}
+.component-twist {
+  width: 20px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  cursor: pointer;
+  padding: 0;
+}
+.component-name {
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: var(--ink);
+  font: inherit;
+}
+.component-row.on .component-name {
+  color: var(--trace);
+  font-weight: 600;
+}
+.component-card {
+  border: 1px solid var(--line, #dfe3e2);
+  border-left: 3px solid var(--trace);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.component-card h3 {
+  margin: 0 0 2px;
+}
+.component-attrs,
+.component-links {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.component-attrs > div,
+.component-links > div {
+  display: grid;
+  grid-template-columns: 9.5em 1fr;
+  gap: 8px;
+}
+.component-attrs dt,
+.component-links dt {
+  color: var(--graphite);
+}
+.component-attrs dd,
+.component-links dd {
+  margin: 0;
+}
+.plan-wall {
+  cursor: pointer;
+}
+.components-panel .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--trace);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Flows (stage D2): Loads and Routes views, the card's load and impact, members and routes on the plan. */
+.parts-views {
+  margin: 6px 0 10px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.flows-view h3 {
+  margin: 14px 0 4px;
+  font-size: 0.95rem;
+}
+.flows-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.flows-table th,
+.flows-table td {
+  text-align: left;
+  padding: 3px 6px 3px 0;
+  border-bottom: 1px solid var(--line, #dfe3e2);
+  vertical-align: top;
+}
+.flows-table th {
+  color: var(--graphite);
+  font-weight: 500;
+}
+.flows-table tr.on td,
+.flows-view .on {
+  background: var(--trace-wash);
+}
+.flag-word {
+  color: var(--redline);
+  font-weight: 600;
+}
+.component-card .impact {
+  margin-top: 6px;
+}
+.member-card {
+  border-left-color: var(--redline);
+  margin-top: 10px;
+}
+.plan-member {
+  cursor: pointer;
+}
+.plan-member.beam,
+.plan-member.lintel {
+  stroke: var(--redline);
+}
+.plan-member.strip_foundation {
+  stroke: var(--trace);
+}
+.plan-member.column {
+  fill: var(--redline);
+  stroke: var(--redline);
+}
+.plan-member.pad_foundation {
+  fill: none;
+  stroke: var(--trace);
+}
+.plan-member.strip_foundation {
+  fill: transparent;
+}
+
+/* Build order (stage D3): the day slider, stages and their tasks. */
+.build-slider {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+.build-slider input {
+  width: 100%;
+}
+.build-stages,
+.build-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.build-stage {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line, #dfe3e2);
+}
+.build-stage.done .build-stage-name {
+  color: var(--graphite);
+}
+.build-stage.now .build-stage-name {
+  font-weight: 600;
+  color: var(--trace);
+}
+.build-tasks {
+  padding-left: 22px;
+  font-size: 0.9rem;
+}
+.build-tasks li.on {
+  background: var(--trace-wash);
+}
+.design-phases {
+  padding-left: 1.3rem;
+}
+
+/* Stage D4: design intent */
+.intent-list {
+  list-style: none;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+}
+.intent-list li {
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.intent-list li:last-child {
+  border-bottom: none;
+}
+.intent-ok {
+  color: var(--ok, #0f766e);
+}
+.intent-view details {
+  margin: 0.4rem 0;
+}
+.intent-view summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.intent-view summary .quiet {
+  font-weight: 400;
+}
+.intent.intent-broken {
+  border-left: 3px solid var(--warn, #b45309);
+  padding-left: 0.4rem;
+}
+
+/* Stage D5: the pack's rule base */
+.rule-values {
+  margin: 2px 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+/* Verification (floor-plan stage D6, OD-89): requirements with their verdicts, and the cross-checks. */
+.plan-verification h3 { margin-top: 12px; }
+.requirements, .cross-checks, .evidence { list-style: none; margin: 0; padding: 0; }
+.requirement { border-bottom: 1px solid var(--rule); padding: 4px 0; }
+.requirement-head {
+  display: grid;
+  grid-template-columns: 3.2em 1fr auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.requirement-id { font-variant-numeric: tabular-nums; opacity: 0.7; }
+.verdict { font-size: 0.8rem; padding: 1px 6px; border-radius: 8px; white-space: nowrap; border: 1px solid currentColor; }
+.verdict-met { color: var(--trace); }
+.verdict-not_met { color: var(--redline); font-weight: 600; }
+.verdict-not_evidenced, .verdict-not_applicable { color: var(--graphite); }
+.requirement > p, .evidence { margin: 2px 0 0 3.7em; }
+.evidence li { font-size: 0.9rem; }
+.evidence li.fails, .cross-checks li.fails, .plan-verification .fails { color: var(--redline); }
+.cross-checks li { padding: 2px 0; font-size: 0.92rem; }
+.cross-mark { display: inline-block; width: 1em; }

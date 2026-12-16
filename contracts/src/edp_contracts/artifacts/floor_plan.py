@@ -155,6 +155,11 @@ class RuleResult(BaseModel):
     passed: bool
     message: str
     sources: list[SourceLocator]  # the element's sources and the rule's row in the pack
+    # From the pack's rule base (stage D5, OD-88), when it has one: why the rule exists, its category,
+    # and the clause it follows (empty until a building code is chosen, OD-80).
+    category: str | None = None
+    why: str | None = None
+    clause: str | None = None
 
 
 class PlanChecks(BaseModel):

@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, watchRun } from "./api";
 import { Audit } from "./components/Audit";
 import { Chat } from "./components/Chat";
+import { ComponentsPanel } from "./components/ComponentsPanel";
+import type { PartsView } from "./components/FlowsViews";
 import { DesignChat } from "./components/DesignChat";
 import { FloorPlanView } from "./components/FloorPlanView";
 import { Inspector, type Selection } from "./components/Inspector";
@@ -14,6 +16,11 @@ import { RunsList } from "./components/RunsList";
 import { type Scan, Workspace } from "./components/Workspace";
 import { sheetBox } from "./geometry";
 import type {
+  BuildSequence,
+  DesignIntent,
+  DomainKnowledge,
+  BuildingFlows,
+  BuildingGraph,
   BlockInfo,
   BlockState,
   CadScript,
@@ -138,11 +145,21 @@ export function App() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"read" | "check" | "ask" | "audit" | "design" | "plan">("read");
+  const [tab, setTab] = useState<"read" | "check" | "ask" | "audit" | "design" | "plan" | "parts">("read");
   // Floor plans (OD-79): the plan of the run on screen, the room picked on it, and whether a new design is
   // being described (no run yet).
   const [plan, setPlan] = useState<FloorPlan | null>(null);
   const [planRoom, setPlanRoom] = useState<string | null>(null);
+  // Stage D1: the plan's building graph (components and links), shown in the Components tab.
+  const [building, setBuilding] = useState<BuildingGraph | null>(null);
+  // Stage D2: its load path, routes and dependencies, and which of Parts, Loads or Routes the tab and plan show.
+  const [flows, setFlows] = useState<BuildingFlows | null>(null);
+  const [partsView, setPartsView] = useState<PartsView>("parts");
+  // Stage D3: its build order, and the day of the build the plan shows in the Build view.
+  const [sequence, setSequence] = useState<BuildSequence | null>(null);
+  const [intent, setIntent] = useState<DesignIntent | null>(null);
+  const [knowledge, setKnowledge] = useState<DomainKnowledge | null>(null);
+  const [buildDay, setBuildDay] = useState(0);
   const [designing, setDesigning] = useState(false);
   const [designKey, setDesignKey] = useState(0);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -227,6 +244,23 @@ export function App() {
       } else if (a.kind === "floor_plan" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setPlan(await api.artifact<FloorPlan>(a.uri));
+      } else if (a.kind === "building_graph" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setBuilding(await api.artifact<BuildingGraph>(a.uri));
+      } else if (a.kind === "building_flows" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setFlows(await api.artifact<BuildingFlows>(a.uri));
+      } else if (a.kind === "build_sequence" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        const seq = await api.artifact<BuildSequence>(a.uri);
+        setSequence(seq);
+        setBuildDay(Math.ceil(seq.total_days));
+      } else if (a.kind === "design_intent" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setIntent(await api.artifact<DesignIntent>(a.uri));
+      } else if (a.kind === "domain_knowledge" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setKnowledge(await api.artifact<DomainKnowledge>(a.uri));
       } else if (a.kind === "similar_parts" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setSimilar(await api.artifact<SimilarParts>(a.uri));
@@ -288,6 +322,11 @@ export function App() {
     setSurface("drawing");
     setPlan(null);
     setPlanRoom(null);
+    setBuilding(null);
+    setFlows(null);
+    setSequence(null);
+    setIntent(null);
+    setKnowledge(null);
     loaded.current = new Set();
   };
 
@@ -430,7 +469,7 @@ export function App() {
     () => blocks.filter((b) => (b.pipeline ?? "drawing") === pipeline),
     [blocks, pipeline],
   );
-  const planTabs = ["design", "plan", "audit"] as const;
+  const planTabs = ["design", "plan", "parts", "audit"] as const;
   const drawingTabs = ["read", "check", "ask", "audit"] as const;
   const shownTab = isPlan
     ? (planTabs as readonly string[]).includes(tab)
@@ -768,7 +807,16 @@ export function App() {
                   <Viewer3D runId={runId} solids={NO_SOLIDS} traced={NOTHING_TRACED} units="mm" source="model" />
                 </Suspense>
               ) : plan ? (
-                <FloorPlanView plan={plan} selected={planRoom} onSelect={setPlanRoom} />
+                <FloorPlanView
+                  plan={plan}
+                  graph={building}
+                  flows={flows}
+                  sequence={sequence}
+                  buildDay={buildDay}
+                  view={shownTab === "parts" ? partsView : "parts"}
+                  selected={planRoom}
+                  onSelect={setPlanRoom}
+                />
               ) : (
                 <div className="workspace-empty">
                   {runId ? (
@@ -821,12 +869,15 @@ export function App() {
         </div>
         <div className="side">
           {isPlan ? (
-            <div className="tabs" role="tablist" aria-label="Right panel">
+            <div className="tabs plan-tabs" role="tablist" aria-label="Right panel">
               <button role="tab" id="tab-design" aria-selected={shownTab === "design"} aria-controls="panel-design" onClick={() => setTab("design")}>
                 Design chat
               </button>
               <button role="tab" id="tab-plan" aria-selected={shownTab === "plan"} aria-controls="panel-plan" onClick={() => setTab("plan")}>
                 Plan
+              </button>
+              <button role="tab" id="tab-parts" aria-selected={shownTab === "parts"} aria-controls="panel-parts" onClick={() => setTab("parts")}>
+                Components
               </button>
               <button role="tab" id="tab-audit" aria-selected={shownTab === "audit"} aria-controls="panel-audit" onClick={() => setTab("audit")}>
                 Audit trail
@@ -868,6 +919,23 @@ export function App() {
               <PlanPanel runId={runId} view={view} plan={plan} selected={planRoom} onSelect={setPlanRoom} onReview={review} />
             ) : (
               <p className="quiet">The plan appears here once the design chat has laid one out.</p>
+            )}
+          </div>
+          <div role="tabpanel" id="panel-parts" aria-labelledby="tab-parts" hidden={shownTab !== "parts"} className="panel">
+            {isPlan && (
+              <ComponentsPanel
+                graph={building}
+                flows={flows}
+                sequence={sequence}
+                intent={intent}
+                knowledge={knowledge}
+                buildDay={buildDay}
+                onBuildDay={setBuildDay}
+                view={partsView}
+                onView={setPartsView}
+                selected={planRoom}
+                onSelect={setPlanRoom}
+              />
             )}
           </div>
           <div role="tabpanel" id="panel-read" aria-labelledby="tab-read" hidden={shownTab !== "read"} className="panel">

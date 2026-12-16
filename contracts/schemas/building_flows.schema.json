@@ -1,0 +1,560 @@
+{
+  "$defs": {
+    "ComponentLoad": {
+      "properties": {
+        "component": {
+          "title": "Component",
+          "type": "string"
+        },
+        "kN_per_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kn Per M"
+        },
+        "own_kN": {
+          "title": "Own Kn",
+          "type": "number"
+        },
+        "received_kN": {
+          "title": "Received Kn",
+          "type": "number"
+        },
+        "total_kN": {
+          "title": "Total Kn",
+          "type": "number"
+        }
+      },
+      "required": [
+        "component",
+        "own_kN",
+        "received_kN",
+        "total_kN"
+      ],
+      "title": "ComponentLoad",
+      "type": "object"
+    },
+    "Dependency": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "geometry",
+            "load",
+            "support",
+            "circulation",
+            "daylight"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "kind",
+        "reason"
+      ],
+      "title": "Dependency",
+      "type": "object"
+    },
+    "FlowIssue": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "component": {
+          "title": "Component",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "component",
+        "message"
+      ],
+      "title": "FlowIssue",
+      "type": "object"
+    },
+    "LoadBalance": {
+      "properties": {
+        "applied_kN": {
+          "title": "Applied Kn",
+          "type": "number"
+        },
+        "difference_kN": {
+          "title": "Difference Kn",
+          "type": "number"
+        },
+        "foundations_kN": {
+          "title": "Foundations Kn",
+          "type": "number"
+        },
+        "ground_slab_kN": {
+          "title": "Ground Slab Kn",
+          "type": "number"
+        }
+      },
+      "required": [
+        "applied_kN",
+        "foundations_kN",
+        "ground_slab_kN",
+        "difference_kN"
+      ],
+      "title": "LoadBalance",
+      "type": "object"
+    },
+    "LoadTransfer": {
+      "properties": {
+        "how": {
+          "title": "How",
+          "type": "string"
+        },
+        "load_kN": {
+          "title": "Load Kn",
+          "type": "number"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "load_kN",
+        "how"
+      ],
+      "title": "LoadTransfer",
+      "type": "object"
+    },
+    "Member": {
+      "description": "A structural member the plan does not draw, inferred from the load path.",
+      "properties": {
+        "attributes": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Attributes",
+          "type": "object"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "strip_foundation",
+            "pad_foundation",
+            "beam",
+            "column",
+            "lintel"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SourceLocator"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "points",
+        "reason"
+      ],
+      "title": "Member",
+      "type": "object"
+    },
+    "PanelLoad": {
+      "description": "One slab panel: the part of a slab over one room.",
+      "properties": {
+        "area_m2": {
+          "title": "Area M2",
+          "type": "number"
+        },
+        "load_kN": {
+          "title": "Load Kn",
+          "type": "number"
+        },
+        "q_kN_m2": {
+          "title": "Q Kn M2",
+          "type": "number"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        },
+        "slab": {
+          "title": "Slab",
+          "type": "string"
+        },
+        "span": {
+          "enum": [
+            "one_way",
+            "two_way",
+            "none"
+          ],
+          "title": "Span",
+          "type": "string"
+        },
+        "to": {
+          "title": "To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "slab",
+        "room",
+        "span",
+        "area_m2",
+        "q_kN_m2",
+        "load_kN",
+        "to"
+      ],
+      "title": "PanelLoad",
+      "type": "object"
+    },
+    "Route": {
+      "properties": {
+        "distance_m": {
+          "title": "Distance M",
+          "type": "number"
+        },
+        "doors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Doors",
+          "type": "array"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        },
+        "spaces": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Spaces",
+          "type": "array"
+        },
+        "through_private": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Through Private",
+          "type": "array"
+        }
+      },
+      "required": [
+        "room",
+        "spaces",
+        "doors",
+        "distance_m"
+      ],
+      "title": "Route",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "assumptions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "balance": {
+      "$ref": "#/$defs/LoadBalance"
+    },
+    "dependencies": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Dependency"
+      },
+      "title": "Dependencies",
+      "type": "array"
+    },
+    "door_use": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "default": {},
+      "title": "Door Use",
+      "type": "object"
+    },
+    "graph_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Graph Uri"
+    },
+    "impact": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default": {},
+      "title": "Impact",
+      "type": "object"
+    },
+    "issues": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FlowIssue"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "loads": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ComponentLoad"
+      },
+      "title": "Loads",
+      "type": "array"
+    },
+    "members": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Member"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "panels": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PanelLoad"
+      },
+      "title": "Panels",
+      "type": "array"
+    },
+    "plan_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Plan Uri"
+    },
+    "routes": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Route"
+      },
+      "title": "Routes",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceLocator"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "transfers": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/LoadTransfer"
+      },
+      "title": "Transfers",
+      "type": "array"
+    }
+  },
+  "required": [
+    "balance"
+  ],
+  "title": "BuildingFlows",
+  "type": "object"
+}

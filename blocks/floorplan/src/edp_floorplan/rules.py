@@ -18,6 +18,7 @@ and the sources of both (the element's locators and the rule's row in the pack).
 from collections import deque
 
 from edp_contracts import SourceLocator
+from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import FloorPlan, PlanChecks, Room, RuleResult
 from edp_floorplan.pack import PackError, PackJson
 from edp_floorplan.quantities import quantities
@@ -269,8 +270,20 @@ class _Checker:
                 )
 
 
-def check_rules(plan: FloorPlan, pack: PackJson, plan_uri: str) -> PlanChecks:
+def check_rules(
+    plan: FloorPlan, pack: PackJson, plan_uri: str, knowledge: DomainKnowledge | None = None
+) -> PlanChecks:
+    """Every rule on the plan; with the pack's rule base (stage D5), each result says why the rule exists
+    and the clause it follows."""
     results = _Checker(plan, pack).run()
+    if knowledge is not None:
+        rules = {r.id: r for r in knowledge.rules}
+        results = [
+            r.model_copy(update={"category": k.category, "why": k.why, "clause": k.clause})
+            if (k := rules.get(r.rule)) is not None
+            else r
+            for r in results
+        ]
     failed = sum(1 for r in results if not r.passed)
     return PlanChecks(
         plan_uri=plan_uri,
