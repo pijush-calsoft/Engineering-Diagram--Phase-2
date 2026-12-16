@@ -528,6 +528,9 @@ export type RuleResult = {
   unit: string | null;
   passed: boolean;
   message: string;
+  category?: string | null;
+  why?: string | null;
+  clause?: string | null;
 };
 
 export type PlanChecks = { pack: string; illustrative: boolean; results: RuleResult[]; passed: number; failed: number };
@@ -584,4 +587,63 @@ export interface DesignIntent {
   previous_uri: string | null;
   intents: Intent[];
   changes: IntentChange[];
+}
+
+// Stage D5 (OD-88): the pack's rule base applied to a plan.
+export interface KnowledgeRule {
+  id: string;
+  family: string;
+  title: string;
+  category: string;
+  applies_to: string;
+  room_type: string | null;
+  quantity: string;
+  unit: string | null;
+  comparison: string;
+  value: number | null;
+  why: string;
+  clause: string | null;
+  reference: string | null;
+  parts: string[];
+  source: Locator | null;
+}
+
+export interface PackSetting {
+  at: string;
+  value: unknown;
+  unit: string;
+  means: string;
+  used_by: string[];
+  reference: string | null;
+}
+
+export interface PackRelation {
+  id: string;
+  statement: string;
+  expression: string;
+  holds: boolean | null;
+  why: string;
+  detail: string;
+}
+
+export interface RoomTypeInfo {
+  type: string;
+  name: string;
+  habitable: boolean;
+  private: boolean;
+  wet: boolean;
+  daylight: string;
+  rules: string[];
+}
+
+export interface DomainKnowledge {
+  pack: string;
+  illustrative: boolean;
+  files: { file: string; sha256: string }[];
+  code: { name: string | null; status: string; decision: string | null; note: string };
+  room_types: RoomTypeInfo[];
+  rules: KnowledgeRule[];
+  settings: PackSetting[];
+  relations: PackRelation[];
+  issues: { code: string; message: string; at: string | null }[];
 }

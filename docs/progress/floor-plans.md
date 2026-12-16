@@ -19,7 +19,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | D2 | Dependencies and flows: what changes when a part changes; how people move through the plan; how load goes down to the ground (columns, beams, foundations inferred) | **Built 2026-12-14** (OD-85) |
 | D3 | Design and build order: a construction sequence from the dependency and load graphs | **Built 2026-12-14** (OD-86) |
 | D4 | Design intent: why each part is as it is, kept as constraints checked on every change | **Built 2026-12-14** (OD-87) |
-| D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | Not started |
+| D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | **Built 2026-12-15** (OD-88) |
 | D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | Not started |
 
 ## 1. Phase A (2026-12-02)
@@ -247,6 +247,31 @@ verification and validation. Staged D1 to D6 (table above); D1 is the base the o
 - Intents change only through the brief; a person cannot yet add, waive or edit one directly, and the plan's own intents bind without a person confirming them.
 - A room is matched by its name and storey: renaming a room, or moving it to another storey, reads as one dropped and one new.
 - Only the design chat passes an earlier intent; a re-read of a corrected drawing is not yet compared with the earlier reading.
+
+## 8. Stage D5: domain knowledge (2026-12-15, OD-88)
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Pack file `knowledge.json` (no values of its own): the code status (none chosen, OD-80); room types (name, habitable, private, wet, how lit); rules (title, category, what they apply to, quantity, unit, comparison, reason, clause, reference); every setting of every other pack file (unit, meaning, the stages that use it, a reference where the file already compared it with a code); relations between files | `domain_packs/residential/knowledge.json` |
+| Contract (additive): `domain_knowledge`, schema 0.1.0: the rule base applied to a plan (each rule's value and the parts it applies to), settings, relations worked out, room types, notes. `RuleResult` gains `category`, `why`, `clause` | `contracts/src/edp_contracts/artifacts/domain_knowledge.py`, `floor_plan.py`, `contracts/schemas/` |
+| Rule base checks: values nothing describes, descriptions of nothing, units against key names, unknown room types, habitable types with no least area, relations evaluated on the values (a small arithmetic and comparison language, nothing else allowed) | `blocks/floorplan/src/edp_floorplan/knowledge.py` |
+| `fp_design` and `fp_read` write it; a broken relation stops the run (`PACK_INCONSISTENT`), other notes are info (`KNOWLEDGE_NOTES`), no `knowledge.json` gives `KNOWLEDGE_SKIPPED`. `fp_checks` gives every rule result its reason; rule intents (stage D4) give the pack's reason | `block.py`, `checks_blocks.py`, `rules.py`, `intent.py` |
+| Console: **Rules** view in the Components tab (code status, notes, relations between files, rules by category and family with values and the parts they apply to, room types, settings); a **Rules** section on every card; failed rules in the Plan tab say why | `console/src/components/RulesView.tsx`, `ComponentsPanel.tsx`, `FlowsViews.tsx`, `PlanPanel.tsx`, `App.tsx`, `types.ts`, `styles.css` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_knowledge.py` | 6 passed: the residential pack describes every value and gives no notes; no rule cites a clause; relations hold on the values (900 ≥ 800, 2800 ≥ 2400; private types bathroom, bedroom, WC); a value compared with EN 1991-1-1 keeps it as a reference; rules name the plan's bedrooms, doors, entrance, levels and daylit rooms; a 750 mm drawn door and a private list without the WC are each found; an undescribed setting, a described setting that is gone, a wrong unit, an unknown room type, an undescribed rule and a habitable type with no least area are each found; rule results and rule intents carry the reason; the block stops on a contradicting pack and runs on, saying so, without `knowledge.json` |
+| Console, `fp-a-000.dxf` read, approved, checked | Rules view: 23 rules and 50 settings, all illustrative, no code chosen, 17 of 17 relations hold; least area shown once with its reason and a line per room type (bedroom: at least 7.5 m², 3 parts). A bedroom's card lists its 5 rules. All 50 rule results in `plan_checks` carry category and reason. No console errors |
+
+### Limits
+
+- No building code: every clause is empty and every value illustrative (OD-80). The rule base is ready to take clauses when one is chosen.
+- Rule values stay in `rules.json`; `knowledge.json` describes them. Moving them in would make one file the rule base but change every rule locator.
+- Only the residential pack has a rule base; the report does not yet print rule reasons.
 
 ## Pending (all phases)
 

@@ -2746,3 +2746,11 @@ circle.env-hit:focus-visible {
   border-left: 3px solid var(--warn, #b45309);
   padding-left: 0.4rem;
 }
+
+/* Stage D5: the pack's rule base */
+.rule-values {
+  margin: 2px 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}

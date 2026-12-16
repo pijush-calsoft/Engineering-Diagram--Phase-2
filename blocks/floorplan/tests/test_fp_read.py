@@ -169,6 +169,7 @@ def test_read_block_writes_the_plan_and_stops_for_review():
         "building_flows",
         "build_sequence",
         "design_intent",
+        "domain_knowledge",
     }
     plan = FloorPlan.model_validate_json(store.files[kinds["floor_plan"].uri])
     assert plan.drawing_handles and all(plan.drawing_handles[r.id] for r in plan.rooms)

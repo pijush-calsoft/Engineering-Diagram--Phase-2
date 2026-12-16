@@ -20,6 +20,7 @@ from edp_contracts import Artifact, BlockRequest, BlockResult, Flag
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanChecks, SlabChecks
 from edp_contracts.artifacts.report import SCHEMA_VERSION as REPORT_SCHEMA
 from edp_contracts.artifacts.report import Report
+from edp_floorplan.knowledge import domain_knowledge, load_pack
 from edp_floorplan.pack import PACK, PackError, load_json
 from edp_floorplan.report import SECTION_TITLES, compose
 from edp_floorplan.rules import check_rules
@@ -78,7 +79,11 @@ class FloorPlanChecks(_StoreBlock):
         try:
             pack = load_json(_pack(req), "rules.json")
             plan = FloorPlan.model_validate_json(self.store.read(art.uri))
-            result = check_rules(plan, pack, art.uri)
+            try:
+                knowledge = domain_knowledge(load_pack(_pack(req)), plan)
+            except PackError:
+                knowledge = None  # a pack without knowledge.json: the rules run without reasons
+            result = check_rules(plan, pack, art.uri, knowledge)
         except PackError as exc:
             return self._failed(req, "PACK_INVALID", str(exc))
         uri = self.store.write(req.run_id, self.name, "plan_checks.json", result.model_dump_json().encode())

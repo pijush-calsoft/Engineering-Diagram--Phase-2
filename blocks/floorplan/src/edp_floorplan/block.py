@@ -15,7 +15,11 @@ Outputs, all in the run's Fabric folder:
   an earlier one (a design-chat change, ``params["previous_intent"]``) checks the earlier run's intents on
   the new plan; any it breaks stop the run for a person to look at (``INTENT_BROKEN``).
 
-``fp_read`` writes the last four too.
+- ``domain_knowledge``: the pack's rule base applied to the plan, and what in the pack does not fit
+  (``knowledge.py``, stage D5). Relations between the pack's files that do not hold stop the run
+  (``PACK_INCONSISTENT``).
+
+``fp_read`` writes the last five too.
 
 The run stops for a person's review when the brief carries assumptions the design chat made (values
 the person did not give) or the layout had to change something; otherwise it completes. Settings
@@ -36,6 +40,8 @@ from edp_contracts.artifacts.building_graph import SCHEMA_VERSION as GRAPH_SCHEM
 from edp_contracts.artifacts.building_graph import BuildingGraph
 from edp_contracts.artifacts.design_intent import SCHEMA_VERSION as INTENT_SCHEMA_VERSION
 from edp_contracts.artifacts.design_intent import DesignIntent
+from edp_contracts.artifacts.domain_knowledge import SCHEMA_VERSION as KNOWLEDGE_SCHEMA_VERSION
+from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanBrief
 from edp_floorplan.components import building_graph, summary
 from edp_floorplan.drawing import write_dxf
@@ -43,6 +49,8 @@ from edp_floorplan.flows import building_flows
 from edp_floorplan.flows import summary as flows_summary
 from edp_floorplan.intent import design_intent
 from edp_floorplan.intent import summary as intent_summary
+from edp_floorplan.knowledge import domain_knowledge, load_pack
+from edp_floorplan.knowledge import summary as knowledge_summary
 from edp_floorplan.layout import LayoutError, layout
 from edp_floorplan.model3d import plan_mesh
 from edp_floorplan.pack import PACK, PackError, PackJson, load_json, load_layout
@@ -64,6 +72,7 @@ class FloorPlanDesign:
         "building_flows",
         "build_sequence",
         "design_intent",
+        "domain_knowledge",
     }
 
     def __init__(self, store: ArtifactStore | None = None) -> None:
@@ -209,8 +218,9 @@ class FloorPlanDesign:
             )  # fmt: skip
         if flows is not None:
             self._flows(req, plan, plan_uri, graph, uri, flows, flows_pack, sources, flags, arts, metrics)
+        knowledge = self._knowledge(req, plan, plan_uri, sources, flags, arts, metrics)
         self._intent(req, plan, plan_uri, graph, flows, sources, flags, arts, metrics, brief, brief_source,
-                     tolerance)  # fmt: skip
+                     tolerance, knowledge)  # fmt: skip
         return arts, metrics
 
     def _flows(
@@ -269,6 +279,57 @@ class FloorPlanDesign:
                 )
             )
 
+    def _knowledge(
+        self,
+        req: BlockRequest,
+        plan: FloorPlan,
+        plan_uri: str,
+        sources: list[SourceLocator],
+        flags: list[Flag],
+        arts: list[Artifact],
+        metrics: dict,
+    ) -> DomainKnowledge | None:
+        """The pack's rule base applied to the plan (stage D5). Relations between the pack's files that do
+        not hold stop the run: the layout would draw what the rules then fail."""
+        pack_name = str(req.params.get("domain_pack") or PACK)
+        try:
+            dk = domain_knowledge(load_pack(pack_name), plan, plan_uri)
+        except PackError as exc:
+            flags.append(
+                Flag(code="KNOWLEDGE_SKIPPED", severity="info",
+                     message=f"The pack's rule base was not read, so rules carry no reasons: {exc}")
+            )  # fmt: skip
+            return None
+        kuri = self.store.write(req.run_id, self.name, "domain_knowledge.json", dk.model_dump_json().encode())
+        arts.append(
+            Artifact(kind="domain_knowledge", uri=kuri, schema_version=KNOWLEDGE_SCHEMA_VERSION,
+                     sources=[*sources, *dk.sources])
+        )  # fmt: skip
+        metrics["knowledge"] = knowledge_summary(dk)
+        broken = [i for i in dk.issues if i.code == "RELATION_BROKEN"]
+        if broken:
+            flags.append(
+                Flag(
+                    code="PACK_INCONSISTENT",
+                    message=f"{len(broken)} of the pack's relations between its files do not hold: "
+                    + _some(i.message for i in broken),
+                    severity="review",
+                    target=dk.sources[0] if dk.sources else None,
+                )
+            )
+        notes = [i for i in dk.issues if i.code != "RELATION_BROKEN"]
+        if notes:
+            flags.append(
+                Flag(
+                    code="KNOWLEDGE_NOTES",
+                    message=f"The pack's rule base noted {len(notes)} things to look at: "
+                    + _some(i.message for i in notes),
+                    severity="info",
+                    target=dk.sources[0] if dk.sources else None,
+                )
+            )
+        return dk
+
     def _intent(
         self,
         req: BlockRequest,
@@ -283,6 +344,7 @@ class FloorPlanDesign:
         brief: PlanBrief | None,
         brief_source: SourceLocator | None,
         tolerance: float,
+        knowledge: DomainKnowledge | None = None,
     ) -> None:
         pack_name = str(req.params.get("domain_pack") or PACK)
         try:
@@ -303,7 +365,7 @@ class FloorPlanDesign:
                 previous_uri = None
         di = design_intent(
             plan, graph, flows, rules, brief, brief_source, tolerance, previous, plan_uri,
-            str(previous_uri) if previous_uri else None,
+            str(previous_uri) if previous_uri else None, knowledge,
         )  # fmt: skip
         iuri = self.store.write(req.run_id, self.name, "design_intent.json", di.model_dump_json().encode())
         arts.append(
@@ -359,6 +421,7 @@ class FloorPlanRead(FloorPlanDesign):
         "building_flows",
         "build_sequence",
         "design_intent",
+        "domain_knowledge",
     }
 
     def run(self, req: BlockRequest) -> BlockResult:

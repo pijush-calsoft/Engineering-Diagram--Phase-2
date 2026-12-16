@@ -18,6 +18,7 @@ import { sheetBox } from "./geometry";
 import type {
   BuildSequence,
   DesignIntent,
+  DomainKnowledge,
   BuildingFlows,
   BuildingGraph,
   BlockInfo,
@@ -157,6 +158,7 @@ export function App() {
   // Stage D3: its build order, and the day of the build the plan shows in the Build view.
   const [sequence, setSequence] = useState<BuildSequence | null>(null);
   const [intent, setIntent] = useState<DesignIntent | null>(null);
+  const [knowledge, setKnowledge] = useState<DomainKnowledge | null>(null);
   const [buildDay, setBuildDay] = useState(0);
   const [designing, setDesigning] = useState(false);
   const [designKey, setDesignKey] = useState(0);
@@ -256,6 +258,9 @@ export function App() {
       } else if (a.kind === "design_intent" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setIntent(await api.artifact<DesignIntent>(a.uri));
+      } else if (a.kind === "domain_knowledge" && a.uri.startsWith("fabric://")) {
+        loaded.current.add(a.uri);
+        setKnowledge(await api.artifact<DomainKnowledge>(a.uri));
       } else if (a.kind === "similar_parts" && a.uri.startsWith("fabric://")) {
         loaded.current.add(a.uri);
         setSimilar(await api.artifact<SimilarParts>(a.uri));
@@ -321,6 +326,7 @@ export function App() {
     setFlows(null);
     setSequence(null);
     setIntent(null);
+    setKnowledge(null);
     loaded.current = new Set();
   };
 
@@ -922,6 +928,7 @@ export function App() {
                 flows={flows}
                 sequence={sequence}
                 intent={intent}
+                knowledge={knowledge}
                 buildDay={buildDay}
                 onBuildDay={setBuildDay}
                 view={partsView}

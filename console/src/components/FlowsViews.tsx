@@ -5,7 +5,7 @@ import type { BuildingFlows, DependencyKind, FlowMember, MemberKind } from "../t
 // parts tree (Loads, Routes) and as sections of the selected part's card: its load and where the load goes,
 // its route from the entrance, and what a change to it reaches. Every name is a button that selects it.
 
-export type PartsView = "parts" | "loads" | "routes" | "build" | "intent";
+export type PartsView = "parts" | "loads" | "routes" | "build" | "intent" | "rules";
 
 type Pick = (id: string) => void;
 type Name = (id: string) => string;
@@ -48,12 +48,14 @@ export function ViewSwitch({
   hasFlows,
   hasSequence,
   hasIntent = false,
+  hasRules = false,
 }: {
   view: PartsView;
   onView: (v: PartsView) => void;
   hasFlows: boolean;
   hasSequence: boolean;
   hasIntent?: boolean;
+  hasRules?: boolean;
 }) {
   const views: [PartsView, string][] = [
     ["parts", "Parts"],
@@ -61,9 +63,10 @@ export function ViewSwitch({
     ["routes", "Routes"],
     ["build", "Build"],
     ["intent", "Intent"],
+    ["rules", "Rules"],
   ];
   const off = (v: PartsView) =>
-    v === "loads" || v === "routes" ? !hasFlows : v === "build" ? !hasSequence : v === "intent" ? !hasIntent : false;
+    v === "loads" || v === "routes" ? !hasFlows : v === "build" ? !hasSequence : v === "intent" ? !hasIntent : v === "rules" ? !hasRules : false;
   return (
     <div className="surface-switch parts-views" role="toolbar" aria-label="What to show">
       {views.map(([v, label]) => (

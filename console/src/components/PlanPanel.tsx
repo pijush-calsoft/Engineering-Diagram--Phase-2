@@ -44,6 +44,9 @@ const FLAG_TEXT: Record<string, string> = {
   INTENT_BROKEN: "Breaks what the earlier plan kept",
   INTENTS_NOT_MET: "Intents that do not hold",
   PREVIOUS_INTENT_UNREAD: "Earlier intent not read",
+  PACK_INCONSISTENT: "Pack contradicts itself",
+  KNOWLEDGE_NOTES: "Pack rule base notes",
+  KNOWLEDGE_SKIPPED: "Pack rule base not read",
 };
 
 const STOP_TEXT: Record<string, string> = {
@@ -203,7 +206,10 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
                       onClick={() => room && onSelect(selected === room ? null : room)}
                     >
                       <span className="flag-code">{r.title}</span>
-                      <span className="flag-message">{r.message}</span>
+                      <span className="flag-message">
+                        {r.message}
+                        {r.why && <span className="quiet small"> Why: {r.why}.</span>}
+                      </span>
                     </button>
                   </li>
                 );

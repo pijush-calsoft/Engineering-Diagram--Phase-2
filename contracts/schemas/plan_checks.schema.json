@@ -3,6 +3,30 @@
     "RuleResult": {
       "description": "One rule applied to one plan element: a room, an opening, a level or the whole plan.",
       "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clause"
+        },
         "element": {
           "title": "Element",
           "type": "string"
@@ -65,6 +89,18 @@
           ],
           "default": null,
           "title": "Value"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Why"
         }
       },
       "required": [

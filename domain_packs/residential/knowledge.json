@@ -1,0 +1,267 @@
+{
+  "pack": "residential",
+  "file": "knowledge.json",
+  "illustrative": true,
+  "status": "The residential pack's rule base (stage D5, OD-88): what each rule and setting means, its unit, what it applies to and why; the room types; and the relations between files that must hold. It holds no values of its own: every value stays in the file named. No building code has been chosen (OD-80), so no rule cites a clause; a reference is a source a value was compared with, not a code adopted.",
+  "code": {
+    "name": null,
+    "status": "not chosen",
+    "decision": "OD-80",
+    "note": "Each rule's clause stays empty until a code is chosen; the checks then cite it in every result."
+  },
+  "room_types": {
+    "living": { "name": "living room", "habitable": true, "private": false, "wet": false, "daylight": "window" },
+    "kitchen": { "name": "kitchen", "habitable": true, "private": false, "wet": false, "daylight": "window" },
+    "dining": { "name": "dining room", "habitable": true, "private": false, "wet": false, "daylight": "window" },
+    "bedroom": { "name": "bedroom", "habitable": true, "private": true, "wet": false, "daylight": "window" },
+    "study": { "name": "study", "habitable": true, "private": false, "wet": false, "daylight": "window" },
+    "bathroom": { "name": "bathroom", "habitable": false, "private": true, "wet": true, "daylight": "small window" },
+    "wc": { "name": "WC", "habitable": false, "private": true, "wet": true, "daylight": "small window" },
+    "utility": { "name": "utility room", "habitable": false, "private": false, "wet": false, "daylight": "small window" },
+    "storage": { "name": "store", "habitable": false, "private": false, "wet": false, "daylight": "none" },
+    "hall": { "name": "hall", "habitable": false, "private": false, "wet": false, "daylight": "none" },
+    "stair": { "name": "stair", "habitable": false, "private": false, "wet": false, "daylight": "none" },
+    "garage": { "name": "garage", "habitable": false, "private": false, "wet": false, "daylight": "none" },
+    "other": { "name": "room", "habitable": false, "private": false, "wet": false, "daylight": "none" }
+  },
+  "rules": [
+    {
+      "id": "min_area_m2",
+      "title": "Least room area",
+      "category": "space",
+      "applies_to": "room",
+      "per_type": true,
+      "quantity": "net floor area inside the walls",
+      "unit": "m2",
+      "comparison": ">=",
+      "why": "a room too small for its use cannot hold its furniture and the space to use it",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "min_width_m",
+      "title": "Least room width",
+      "category": "space",
+      "applies_to": "room",
+      "per_type": true,
+      "quantity": "the smaller clear dimension of the room",
+      "unit": "m",
+      "comparison": ">=",
+      "why": "a narrow room of the right area still cannot be furnished or passed through",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "min_door_width_mm",
+      "title": "Least door width",
+      "category": "access",
+      "applies_to": "door",
+      "quantity": "clear width of the opening",
+      "unit": "mm",
+      "comparison": ">=",
+      "why": "people, furniture and a wheelchair have to pass",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "min_entrance_width_mm",
+      "title": "Least entrance width",
+      "category": "access",
+      "applies_to": "entrance",
+      "quantity": "clear width of the opening",
+      "unit": "mm",
+      "comparison": ">=",
+      "why": "the way into the building carries everything that comes in and out",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "min_window_to_floor",
+      "title": "Least glazing for daylight",
+      "category": "daylight",
+      "applies_to": "room",
+      "types_from": "rules.json:rules.windowed_types",
+      "quantity": "window area over floor area",
+      "unit": "ratio",
+      "comparison": ">=",
+      "why": "habitable rooms need daylight and a view out",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "min_clear_height_mm",
+      "title": "Least clear room height",
+      "category": "space",
+      "applies_to": "level",
+      "quantity": "storey height less the slab above",
+      "unit": "mm",
+      "comparison": ">=",
+      "why": "a room has to be tall enough to stand and move in",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "access.reachable",
+      "title": "Every room can be reached",
+      "category": "access",
+      "applies_to": "room",
+      "quantity": "a way from the entrance through doors and stairs",
+      "unit": null,
+      "comparison": "exists",
+      "why": "a room nobody can get into cannot be used",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "access.bedroom_private",
+      "title": "Bedrooms reached privately",
+      "category": "access",
+      "applies_to": "room",
+      "types_from": "rules.json:rules.bedroom_types",
+      "quantity": "a way that passes through no other bedroom",
+      "unit": null,
+      "comparison": "exists",
+      "why": "nobody should have to walk through someone else's bedroom",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "access.wet_room",
+      "title": "A bathroom or WC where people sleep",
+      "category": "services",
+      "applies_to": "level",
+      "quantity": "a room of a wet type on every storey with a bedroom",
+      "unit": null,
+      "comparison": "exists",
+      "why": "a storey with bedrooms needs a bathroom or WC on it",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "access.stair",
+      "title": "A stair on every storey",
+      "category": "access",
+      "applies_to": "level",
+      "quantity": "a stair, when there is more than one storey",
+      "unit": null,
+      "comparison": "exists",
+      "why": "each storey has to be reached",
+      "clause": null,
+      "reference": null
+    }
+  ],
+  "settings": [
+    { "at": "layout.json:settings.exterior_wall_thickness", "unit": "mm", "means": "thickness of an outside wall the layout draws", "used_by": ["layout", "load path"] },
+    { "at": "layout.json:settings.interior_wall_thickness", "unit": "mm", "means": "thickness of an inside wall the layout draws", "used_by": ["layout", "load path"] },
+    { "at": "layout.json:settings.corridor_clear_width", "unit": "mm", "means": "clear width of a corridor between two rows of rooms", "used_by": ["layout"] },
+    { "at": "layout.json:settings.door_width", "unit": "mm", "means": "clear width of a door the layout draws", "used_by": ["layout"] },
+    { "at": "layout.json:settings.entrance_door_width", "unit": "mm", "means": "clear width of the entrance door the layout draws", "used_by": ["layout"] },
+    { "at": "layout.json:settings.door_height", "unit": "mm", "means": "height of every door, also assumed when reading a plan", "used_by": ["layout", "reading", "3D model"] },
+    { "at": "layout.json:settings.window_height", "unit": "mm", "means": "height of every window, also assumed when reading a plan", "used_by": ["layout", "reading", "3D model", "daylight"] },
+    { "at": "layout.json:settings.window_sill", "unit": "mm", "means": "height of a window sill above the floor", "used_by": ["layout", "3D model"] },
+    { "at": "layout.json:settings.small_window_width", "unit": "mm", "means": "width of the window given to a bathroom, WC or utility room", "used_by": ["layout"] },
+    { "at": "layout.json:settings.window_to_floor_ratio", "unit": "ratio", "means": "glazing the layout aims for, over the floor area", "used_by": ["layout"] },
+    { "at": "layout.json:settings.opening_end_clearance", "unit": "mm", "means": "least wall left between an opening and a wall end", "used_by": ["layout"] },
+    { "at": "layout.json:settings.storey_height", "unit": "mm", "means": "floor to floor height, also assumed when reading a plan", "used_by": ["layout", "reading", "3D model", "load path"] },
+    { "at": "layout.json:settings.slab_thickness", "unit": "mm", "means": "thickness of each floor and roof slab", "used_by": ["layout", "reading", "slab check", "load path"] },
+    { "at": "layout.json:settings.stair_clear_width", "unit": "mm", "means": "clear width of a stair", "used_by": ["layout"] },
+    { "at": "layout.json:settings.stair_clear_length", "unit": "mm", "means": "clear length of a stair flight on plan", "used_by": ["layout"] },
+    { "at": "layout.json:settings.single_row_max_rooms", "unit": "count", "means": "rooms a storey may hold in one row before a corridor is used", "used_by": ["layout"] },
+    { "at": "layout.json:settings.min_row_clear_depth", "unit": "mm", "means": "least clear depth of a row of rooms", "used_by": ["layout"] },
+    { "at": "layout.json:settings.target_area_tolerance", "unit": "ratio", "means": "how far below its asked-for area a room may fall", "used_by": ["layout", "design intent"] },
+    { "at": "layout.json:default_area_m2", "each": true, "unit": "m2", "means": "area assumed for a room of this type when the brief gives none", "used_by": ["layout"] },
+    { "at": "layout.json:windowed_types", "unit": "room types", "means": "room types the layout gives full windows", "used_by": ["layout"] },
+    { "at": "layout.json:small_window_types", "unit": "room types", "means": "room types the layout gives a small window", "used_by": ["layout"] },
+    { "at": "rules.json:rules.windowed_types", "unit": "room types", "means": "room types checked for daylight", "used_by": ["checks", "design intent"] },
+    { "at": "rules.json:rules.bedroom_types", "unit": "room types", "means": "room types reached privately", "used_by": ["checks"] },
+    { "at": "rules.json:rules.wet_types", "unit": "room types", "means": "room types that count as a bathroom or WC", "used_by": ["checks"] },
+    { "at": "structure.json:concrete.E_MPa", "unit": "MPa", "means": "elastic modulus of the slab concrete", "used_by": ["slab check"], "reference": "EN 1992-1-1 Table 3.1 (as the file cites)" },
+    { "at": "structure.json:concrete.nu", "unit": "ratio", "means": "Poisson's ratio of the slab concrete", "used_by": ["slab check"], "reference": "EN 1992-1-1 3.1.3(4) (as the file cites)" },
+    { "at": "structure.json:concrete.density_kN_m3", "unit": "kN/m3", "means": "weight of reinforced concrete", "used_by": ["slab check", "load path"], "reference": "EN 1991-1-1 Table A.1 (as the file cites)" },
+    { "at": "structure.json:loads_kN_m2.finishes", "unit": "kN/m2", "means": "floor finishes on every slab", "used_by": ["slab check", "load path"] },
+    { "at": "structure.json:loads_kN_m2.imposed_floor", "unit": "kN/m2", "means": "people and furniture on a floor", "used_by": ["slab check", "load path"], "reference": "EN 1991-1-1 Table 6.2, category A (as the file cites)" },
+    { "at": "structure.json:loads_kN_m2.imposed_roof", "unit": "kN/m2", "means": "maintenance load on the roof", "used_by": ["slab check", "load path"], "reference": "EN 1991-1-1 Table 6.10, category H (as the file cites)" },
+    { "at": "structure.json:deflection_span_ratio", "unit": "ratio", "means": "a slab may bend down by its shorter span over this", "used_by": ["slab check"], "reference": "EN 1992-1-1 7.4.1(4) (as the file cites)" },
+    { "at": "structure.json:mesh", "each": true, "unit": "mesh", "means": "how finely the slab check meshes a slab", "used_by": ["slab check"] },
+    { "at": "structure.json:timeout_s", "unit": "s", "means": "longest the slab solver may run", "used_by": ["slab check"] },
+    { "at": "flows.json:walls.density_kN_m3", "unit": "kN/m3", "means": "weight of the walls", "used_by": ["load path"], "reference": "EN 1991-1-1 Table A.1 range (as the file cites)" },
+    { "at": "flows.json:spans.one_way_ratio", "unit": "ratio", "means": "a slab panel longer than this times its width spans one way", "used_by": ["load path"], "reference": "EN 1992-1-1 5.3.1(5) (as the file cites)" },
+    { "at": "flows.json:spans.edge_wall_cover", "unit": "ratio", "means": "share of a room edge that walls must cover for it to carry the slab without a beam", "used_by": ["load path"] },
+    { "at": "flows.json:walls_on_walls.min_support", "unit": "ratio", "means": "share of a wall's length that walls below must carry for it to need no beam", "used_by": ["load path"] },
+    { "at": "flows.json:foundations.strip_projection_mm", "unit": "mm", "means": "how far a strip footing runs past each face of its wall", "used_by": ["load path", "build order"] },
+    { "at": "flows.json:foundations.pad_size_mm", "unit": "mm", "means": "side of a square pad footing", "used_by": ["load path"] },
+    { "at": "flows.json:lintels.bearing_mm", "unit": "mm", "means": "how far each end of a lintel rests into the wall", "used_by": ["load path"] },
+    { "at": "flows.json:routes.private_types", "unit": "room types", "means": "room types a route should not pass through", "used_by": ["routes", "design intent"] },
+    { "at": "flows.json:routes.stair_flight_mm", "unit": "mm", "means": "walking length of a flight between storeys", "used_by": ["routes"] },
+    { "at": "flows.json:routes.max_route_m", "unit": "m", "means": "a route from the entrance longer than this is noted", "used_by": ["routes"] },
+    { "at": "sequence.json:conventions", "each": true, "unit": "on/off", "means": "a site convention that adds 'after' links to the build order", "used_by": ["build order"] },
+    { "at": "sequence.json:curing_days", "each": true, "unit": "days", "means": "wait before building on a new slab or foundation", "used_by": ["build order"] },
+    { "at": "sequence.json:rates", "each": true, "unit": "rate", "means": "one crew's output, for the build order's durations", "used_by": ["build order"] },
+    { "at": "reading.json:grid_mm", "unit": "mm", "means": "grid a drawing's coordinates are snapped to when read", "used_by": ["reading"] },
+    { "at": "reading.json:wall_thickness_mm", "unit": "mm", "means": "the thinnest and thickest a wall may be when read", "used_by": ["reading"] },
+    { "at": "reading.json:merge_gap_mm", "unit": "mm", "means": "gap across which wall pieces are joined when read", "used_by": ["reading"] },
+    { "at": "reading.json:level_gap_mm", "unit": "mm", "means": "gap between drawings of separate storeys in one file", "used_by": ["reading"] }
+  ],
+  "relations": [
+    {
+      "id": "door_meets_rule",
+      "holds": "layout.json:settings.door_width >= rules.json:rules.min_door_width_mm",
+      "why": "every door the layout draws must pass the door rule"
+    },
+    {
+      "id": "entrance_meets_rule",
+      "holds": "layout.json:settings.entrance_door_width >= rules.json:rules.min_entrance_width_mm",
+      "why": "the entrance the layout draws must pass the entrance rule"
+    },
+    {
+      "id": "glazing_meets_rule",
+      "holds": "layout.json:settings.window_to_floor_ratio >= rules.json:rules.min_window_to_floor",
+      "why": "the glazing the layout aims for must pass the daylight rule"
+    },
+    {
+      "id": "height_meets_rule",
+      "holds": "layout.json:settings.storey_height - layout.json:settings.slab_thickness >= rules.json:rules.min_clear_height_mm",
+      "why": "the storey the layout draws must leave the clear height the rule asks for"
+    },
+    {
+      "id": "corridor_meets_hall_width",
+      "holds": "layout.json:settings.corridor_clear_width >= rules.json:rules.min_width_m.hall * 1000",
+      "why": "a corridor is a hall, so it must pass the hall's width rule"
+    },
+    {
+      "id": "default_area_meets_rule",
+      "for_each": "rules.json:rules.min_area_m2",
+      "holds": "layout.json:default_area_m2.{type} >= rules.json:rules.min_area_m2.{type}",
+      "why": "a room the brief gives no area for must still pass the area rule"
+    },
+    {
+      "id": "stair_flight_matches_layout",
+      "holds": "flows.json:routes.stair_flight_mm == layout.json:settings.stair_clear_length",
+      "why": "the routes walk the stair the layout draws"
+    },
+    {
+      "id": "daylight_types_agree",
+      "same": ["layout.json:windowed_types", "rules.json:rules.windowed_types"],
+      "derived": "daylight == window",
+      "why": "the rooms the layout gives full windows are the rooms checked for daylight"
+    },
+    {
+      "id": "small_window_types_agree",
+      "same": ["layout.json:small_window_types"],
+      "derived": "daylight == small window",
+      "why": "the rooms given a small window are the room types that need only one"
+    },
+    {
+      "id": "private_types_agree",
+      "same": ["flows.json:routes.private_types"],
+      "derived": "private",
+      "why": "a route avoids exactly the rooms that are private"
+    },
+    {
+      "id": "wet_types_agree",
+      "same": ["rules.json:rules.wet_types"],
+      "derived": "wet",
+      "why": "the rooms that count as a bathroom or WC are the wet room types"
+    }
+  ]
+}

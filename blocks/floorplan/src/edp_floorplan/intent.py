@@ -29,8 +29,10 @@ from edp_contracts.artifacts.design_intent import (
     Status,
     Verdict,
 )
+from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, Room
 from edp_contracts.block import SourceLocator
+from edp_floorplan.knowledge import rule_for
 from edp_floorplan.pack import PackJson
 
 OUTSIDE = "outside"
@@ -300,6 +302,12 @@ class _Derive:
     def __init__(self, ctx: Context) -> None:
         self.ctx = ctx
         self.out: dict[str, Intent] = {}
+        self.knowledge: DomainKnowledge | None = None
+
+    def why(self, rule_id: str, plain: str) -> str:
+        """The plain words, then the pack's reason for the rule when its rule base has one (stage D5)."""
+        k = rule_for(self.knowledge, rule_id)
+        return f"{plain}: {k.why}" if k else plain
 
     def add(
         self,
@@ -439,7 +447,7 @@ class _Derive:
                     "rule",
                     "pack",
                     f"{where} is at least {v:g} m²",
-                    f"the pack's least area for {_kind(r.type)}",
+                    self.why(f"min_area_m2.{r.type}", f"the pack's least area for {_kind(r.type)}"),
                     "room_min_area",
                     {**p, "min_m2": v},
                     [r.id],
@@ -453,7 +461,7 @@ class _Derive:
                     "rule",
                     "pack",
                     f"{where} is at least {v:g} m wide",
-                    f"the pack's least width for {_kind(r.type)}",
+                    self.why(f"min_width_m.{r.type}", f"the pack's least width for {_kind(r.type)}"),
                     "room_min_width",
                     {**p, "min_m": v},
                     [r.id],
@@ -467,7 +475,9 @@ class _Derive:
                     "rule",
                     "pack",
                     f"{where} has windows of at least {v:.0%} of its floor",
-                    f"{_kind(r.type)[0].upper()}{_kind(r.type)[1:]} needs daylight",
+                    self.why(
+                        "min_window_to_floor", f"{_kind(r.type)[0].upper()}{_kind(r.type)[1:]} needs daylight"
+                    ),
                     "daylight",
                     {**p, "ratio": v},
                     [r.id],
@@ -493,7 +503,7 @@ class _Derive:
                 "rule",
                 "pack",
                 f"The {what} between {shown} is at least {v:.0f} mm wide",
-                "the pack's least clear width",
+                self.why(setting, "the pack's least clear width"),
                 "door_width",
                 {"between": names, "min_mm": v},
                 [o.id],
@@ -628,10 +638,12 @@ def design_intent(
     previous: DesignIntent | None = None,
     plan_uri: str | None = None,
     previous_uri: str | None = None,
+    knowledge: DomainKnowledge | None = None,
 ) -> DesignIntent:
     """The plan's intents, each checked on it, and, for a change, what became of the previous plan's."""
     ctx = Context(plan, graph, flows)
     d = _Derive(ctx)
+    d.knowledge = knowledge
     if brief is not None:
         d.brief(brief, brief_source, tolerance)
     if rules is not None:
