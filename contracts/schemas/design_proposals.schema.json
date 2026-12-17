@@ -1,0 +1,699 @@
+{
+  "$defs": {
+    "Delta": {
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
+        },
+        "effect": {
+          "enum": [
+            "better",
+            "worse",
+            "same"
+          ],
+          "title": "Effect",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "must",
+            "should",
+            "cost"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "unit",
+        "tier",
+        "before",
+        "after",
+        "effect"
+      ],
+      "title": "Delta",
+      "type": "object"
+    },
+    "Disposition": {
+      "properties": {
+        "brief": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Brief"
+        },
+        "changes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "costs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Costs",
+          "type": "array"
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "referred",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "deltas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Delta"
+          },
+          "title": "Deltas",
+          "type": "array"
+        },
+        "dominated_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dominated By"
+        },
+        "gains": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Gains",
+          "type": "array"
+        },
+        "proposal": {
+          "$ref": "#/$defs/Proposal"
+        },
+        "rank": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rank"
+        },
+        "reach": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "default": {},
+          "title": "Reach",
+          "type": "object"
+        },
+        "reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rule"
+        },
+        "stated_changed": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Stated Changed",
+          "type": "array"
+        },
+        "validated": {
+          "default": false,
+          "title": "Validated",
+          "type": "boolean"
+        },
+        "verified": {
+          "default": false,
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "proposal",
+        "decision"
+      ],
+      "title": "Disposition",
+      "type": "object"
+    },
+    "Finding": {
+      "description": "Something about the current design a proposal could address.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "parts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Parts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "Foresight": {
+      "properties": {
+        "beam": {
+          "title": "Beam",
+          "type": "integer"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "integer"
+        },
+        "explored": {
+          "title": "Explored",
+          "type": "integer"
+        },
+        "paths": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Path"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "pruned": {
+          "title": "Pruned",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "depth",
+        "beam",
+        "explored",
+        "pruned"
+      ],
+      "title": "Foresight",
+      "type": "object"
+    },
+    "Measure": {
+      "description": "One measure of the whole design. ``must`` measures are pass or fail, ``should`` measures are what the\nbrief and rules ask for, ``cost`` measures are what the design costs to build.",
+      "properties": {
+        "better": {
+          "enum": [
+            "lower",
+            "higher"
+          ],
+          "title": "Better",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "must",
+            "should",
+            "cost"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "unit",
+        "tier",
+        "better"
+      ],
+      "title": "Measure",
+      "type": "object"
+    },
+    "Origin": {
+      "description": "What the person asked for at the start of the project: the first design run of this line.",
+      "properties": {
+        "brief_sha256": {
+          "title": "Brief Sha256",
+          "type": "string"
+        },
+        "intents": {
+          "title": "Intents",
+          "type": "integer"
+        },
+        "request": {
+          "title": "Request",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "stated": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Stated",
+          "type": "array"
+        }
+      },
+      "required": [
+        "run_id",
+        "request",
+        "intents",
+        "brief_sha256"
+      ],
+      "title": "Origin",
+      "type": "object"
+    },
+    "Path": {
+      "description": "A sequence of edits found by looking ahead (foresight): each step taken on the plan the one before\ngave. The disposition is the whole path against the current design.",
+      "properties": {
+        "disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "edits": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edits",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/PathStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "edits",
+        "steps",
+        "disposition"
+      ],
+      "title": "Path",
+      "type": "object"
+    },
+    "PathStep": {
+      "properties": {
+        "change": {
+          "title": "Change",
+          "type": "string"
+        },
+        "edit": {
+          "title": "Edit",
+          "type": "string"
+        },
+        "values": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "edit",
+        "change"
+      ],
+      "title": "PathStep",
+      "type": "object"
+    },
+    "Proposal": {
+      "properties": {
+        "addresses": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Addresses",
+          "type": "array"
+        },
+        "cites": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cites",
+          "type": "array"
+        },
+        "edits": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edits",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "engine",
+            "model",
+            "person"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "title",
+        "edits"
+      ],
+      "title": "Proposal",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "brief_sha256": {
+      "title": "Brief Sha256",
+      "type": "string"
+    },
+    "chosen": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Chosen",
+      "type": "array"
+    },
+    "chosen_disposition": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Disposition"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "digest": {
+      "default": "",
+      "title": "Digest",
+      "type": "string"
+    },
+    "dispositions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Disposition"
+      },
+      "title": "Dispositions",
+      "type": "array"
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "foresight": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Foresight"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "locked": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Locked",
+      "type": "array"
+    },
+    "measures": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Measure"
+      },
+      "title": "Measures",
+      "type": "array"
+    },
+    "origin": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Origin"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "pack": {
+      "title": "Pack",
+      "type": "string"
+    },
+    "policy": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Policy",
+      "type": "array"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "set_aside": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Set Aside",
+      "type": "array"
+    },
+    "sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceLocator"
+      },
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "run_id",
+    "brief_sha256",
+    "pack"
+  ],
+  "title": "DesignProposals",
+  "type": "object"
+}

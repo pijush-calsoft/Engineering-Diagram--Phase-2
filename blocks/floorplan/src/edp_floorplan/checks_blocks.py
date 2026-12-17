@@ -25,11 +25,15 @@ from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION, FloorPlan, PlanChecks, SlabChecks
 from edp_contracts.artifacts.report import SCHEMA_VERSION as REPORT_SCHEMA
 from edp_contracts.artifacts.report import Report
+from edp_contracts.artifacts.spatial_model import SCHEMA_VERSION as SPATIAL_SCHEMA
+from edp_contracts.artifacts.spatial_model import SpatialModel
 from edp_contracts.artifacts.verification import SCHEMA_VERSION as VERIFICATION_SCHEMA
 from edp_floorplan.knowledge import domain_knowledge, load_pack
-from edp_floorplan.pack import PACK, PackError, PackJson, load_json
+from edp_floorplan.pack import PACK, PackError, PackJson, load_json, load_layout
 from edp_floorplan.report import SECTION_TITLES, compose
 from edp_floorplan.rules import check_rules
+from edp_floorplan.space import spatial_model
+from edp_floorplan.space import summary as space_summary
 from edp_floorplan.structure import Solver, check_slabs
 from edp_floorplan.verify import Run, verify
 from edp_kit import ArtifactStore
@@ -212,6 +216,74 @@ class SlabCheck(_StoreBlock):
         )
 
 
+class FloorPlanSpace(_StoreBlock):
+    """``fp_space``: the plan in three dimensions (stage D8, OD-91), checked by Pascal Editor's vendored code
+    (``pascal/``) and by ours side by side (``space.py``).
+
+    A finding of either, or a quantity the two measure differently, stops the run for review. Without
+    Node.js or a build of ``pascal/`` ours run alone, and the run says so (``PASCAL_UNAVAILABLE``)."""
+
+    name = "fp_space"
+    version = "0.1.0"
+    accepts = {"floor_plan", "building_flows"}
+    produces = {"spatial_model"}
+
+    def run(self, req: BlockRequest) -> BlockResult:
+        started = time.perf_counter()
+        art = self._input(req, "floor_plan")
+        if art is None:
+            return self._failed(req, "PLAN_MISSING", "expected one floor_plan input")
+        fart = self._input(req, "building_flows")
+        try:
+            space = load_json(_pack(req), "space.json")
+            layout = load_layout(_pack(req))
+            kinds = load_json(_pack(req), "knowledge.json").data.get("room_types", {})
+        except PackError as exc:
+            return self._failed(req, "PACK_INVALID", str(exc))
+        plan = FloorPlan.model_validate_json(self.store.read(art.uri))
+        flows = None if fart is None else BuildingFlows.model_validate_json(self.store.read(fart.uri))
+        model = spatial_model(plan, kinds, layout, space, flows, art.uri)
+        uri = self.store.write(req.run_id, self.name, "spatial_model.json", model.model_dump_json().encode())
+        flags = [
+            Flag(code=f.code, message=f.message, severity=f.severity)  # type: ignore[arg-type]
+            for f in model.findings
+        ]
+        off = [g for g in model.agreements if g.agree is False]
+        if off:
+            flags.append(
+                Flag(
+                    code="SPACE_DISAGREES",
+                    message="Pascal's checks and ours measure the plan differently: "
+                    + "; ".join(f"{g.statement} ({g.detail})" for g in off),
+                    severity="review",
+                )
+            )
+        if space.illustrative:
+            flags.append(
+                Flag(
+                    code="ILLUSTRATIVE_SPACE",
+                    message="Stair targets and stacking rules are illustrative, not a building code (OD-80)",
+                    severity="info",
+                    target=space.locator(),
+                )
+            )
+        review = any(f.severity == "review" for f in flags)
+        return BlockResult(
+            run_id=req.run_id,
+            status="needs_review" if review else "ok",
+            outputs=[
+                Artifact(
+                    kind="spatial_model",
+                    uri=uri,
+                    schema_version=SPATIAL_SCHEMA,
+                    sources=[*art.sources[:1], *model.sources],
+                )
+            ],
+            flags=flags,
+            metrics={**space_summary(model), "seconds": round(time.perf_counter() - started, 4)},
+        )
+
+
 class FloorPlanVerify(_StoreBlock):
     """``fp_verify``: the run against the pack's requirements, and its results against one another (stage
     D6, OD-89).
@@ -232,6 +304,7 @@ class FloorPlanVerify(_StoreBlock):
         "domain_knowledge",
         "plan_checks",
         "slab_checks",
+        "spatial_model",
     }
     produces = {"verification"}
 
@@ -254,6 +327,7 @@ class FloorPlanVerify(_StoreBlock):
             knowledge=self._read(req, "domain_knowledge", DomainKnowledge),
             checks=self._read(req, "plan_checks", PlanChecks),
             slabs=self._read(req, "slab_checks", SlabChecks),
+            space=self._read(req, "spatial_model", SpatialModel),
         )
         flags: list[Flag] = []
         try:

@@ -2783,3 +2783,61 @@ circle.env-hit:focus-visible {
 .evidence li.fails, .cross-checks li.fails, .plan-verification .fails { color: var(--redline); }
 .cross-checks li { padding: 2px 0; font-size: 0.92rem; }
 .cross-mark { display: inline-block; width: 1em; }
+
+/* Stage D7 (OD-90): proposals, disposed of by the engine. */
+.proposals { border-top: 1px solid var(--rule); margin-top: 14px; padding-top: 10px; }
+.proposals h3 { margin: 0 0 4px; }
+.proposals h4 { margin: 10px 0 2px; }
+.proposal-origin, .proposal-locked, .proposal-chosen p { font-size: 13px; margin: 4px 0; }
+.proposal-chosen { border-left: 3px solid var(--trace); padding-left: 8px; margin: 8px 0; }
+.proposal-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; }
+.proposal-controls form { display: flex; gap: 6px; flex: 1; min-width: 220px; }
+.proposal-controls input[type="text"], .proposal-controls form input { flex: 1; font: inherit; padding: 3px 6px; }
+.proposal-list { list-style: none; padding: 0; margin: 8px 0; }
+.proposal { border: 1px solid var(--rule); border-left-width: 3px; padding: 6px 8px; margin-bottom: 8px; font-size: 13px; }
+.proposal.approved { border-left-color: var(--trace); }
+.proposal.referred { border-left-color: var(--graphite); }
+.proposal.rejected { border-left-color: var(--redline); opacity: 0.8; }
+.proposal-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.proposal-decision { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.proposal-decision.approved { color: var(--trace); }
+.proposal-decision.referred { color: var(--graphite); }
+.proposal-decision.rejected { color: var(--redline); }
+.proposal-rank, .proposal-source { color: var(--graphite); font-size: 12px; }
+.proposal-why { margin: 4px 0; }
+.proposal-edits { list-style: none; padding: 0; margin: 4px 0; }
+.proposal-edits li { display: flex; gap: 8px; align-items: baseline; }
+.proposal-gains { color: var(--trace); margin: 2px 0; }
+.proposal-costs, .proposal-stated { color: var(--redline); margin: 2px 0; }
+.proposal-reach { color: var(--graphite); margin: 2px 0; }
+.proposal-deltas { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
+.proposal-deltas th { text-align: left; font-weight: normal; padding-right: 8px; }
+.proposal-deltas td { padding: 0 4px; }
+.proposal-deltas tr.better td:last-child { color: var(--trace); }
+.proposal-deltas tr.worse td:last-child { color: var(--redline); }
+.proposal-actions { display: flex; gap: 8px; margin-top: 4px; }
+.proposal-foresight ol { padding-left: 18px; font-size: 13px; }
+.proposal-foresight li { margin-bottom: 4px; }
+.proposal-foresight button { margin-left: 6px; }
+.proposals .chip { font-size: 12px; margin: 0 4px 4px 0; padding: 1px 6px; border: 1px solid var(--rule); background: none; border-radius: 10px; cursor: pointer; }
+.proposals button.link { background: none; border: none; color: var(--graphite); text-decoration: underline; cursor: pointer; font-size: 12px; padding: 0; }
+
+/* Stage D8: the plan in Pascal Editor's viewer, with what Pascal's checks and ours found */
+.space-view { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; min-height: 420px; }
+.space-canvas { position: relative; min-height: 420px; background: #eef1f4; }
+.space-canvas > * { position: absolute; inset: 0; }
+.space-side { overflow: auto; padding: 10px 12px; border-left: 1px solid var(--line, #dde2e7); font-size: 13px; }
+.space-side h3 { font-size: 13px; margin: 14px 0 6px; }
+.space-side ul { list-style: none; padding: 0; margin: 0; }
+.space-side li { margin: 0 0 6px; line-height: 1.4; }
+.space-side .good b { color: #2f7d4f; }
+.space-side .bad { color: #a2412b; }
+.space-side .muted { color: #6b7480; }
+.space-engine { color: #6b7480; margin: 0; }
+.space-detail { font-size: 12px; margin-top: 2px; }
+.space-source { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b7480; margin-right: 4px; }
+.space-stair { margin: 0 0 8px; line-height: 1.4; }
+.space-rooms { width: 100%; border-collapse: collapse; font-size: 12px; }
+.space-rooms th, .space-rooms td { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line, #eef0f2); }
+.space-modes { position: absolute !important; inset: 8px auto auto 8px !important; z-index: 2; display: flex; gap: 4px; flex-wrap: wrap; }
+.space-modes .layer { background: rgba(255, 255, 255, 0.9); }

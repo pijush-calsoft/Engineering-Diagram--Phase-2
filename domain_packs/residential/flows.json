@@ -28,7 +28,7 @@
   },
   "routes": {
     "private_types": ["bedroom", "bathroom", "wc"],
-    "stair_flight_mm": 3600,
+    "stair_flight_mm": 4760,
     "stair_note": "walking length of one flight between storeys; the layout pack's stair_clear_length",
     "max_route_m": 30,
     "max_route_note": "a route from the entrance longer than this is noted; a placeholder, not an escape-distance limit"

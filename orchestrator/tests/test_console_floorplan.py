@@ -79,7 +79,7 @@ def test_floor_plan_pipeline_is_listed(env):
     c, _, _ = env
     blocks = c.get("/api/blocks").json()
     plan_blocks = [b["name"] for b in blocks if b["pipeline"] == "floor_plan"]
-    assert plan_blocks == ["fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
+    assert plan_blocks == ["fp_design", "fp_checks", "fp_structure", "fp_space", "fp_verify", "fp_report"]
     assert sum(1 for b in blocks if b["pipeline"] == "drawing") == 8
 
 
@@ -109,7 +109,7 @@ def test_chat_creates_a_plan_then_an_edit_is_a_new_run(env, tmp_path):
     assert ok.status_code == 200
     view = wait(c, first["run_id"])
     blocks_run = [r["block"] for r in view["status"]["results"]]
-    assert blocks_run == ["fp_design", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
+    assert blocks_run == ["fp_design", "fp_checks", "fp_structure", "fp_space", "fp_verify", "fp_report"]
     assert view["status"]["state"] == "awaiting_review"
     assert view["status"]["results"][-1]["flags"][0]["code"] == "SIGN_OFF_REQUIRED"
     kinds = {a["kind"] for a in view["artifacts"]}
@@ -196,7 +196,7 @@ def test_an_uploaded_floor_plan_is_read_checked_and_reported(env, tmp_path):
     )
     drawing, _ = write_dxf(plan)
     blocks = [b["name"] for b in c.get("/api/blocks").json() if b["pipeline"] == "floor_plan_read"]
-    assert blocks == ["fp_read", "fp_checks", "fp_structure", "fp_verify", "fp_report"]
+    assert blocks == ["fp_read", "fp_checks", "fp_structure", "fp_space", "fp_verify", "fp_report"]
     started = c.post(
         "/api/runs", params={"pipeline": "floor_plan_read"}, files={"file": ("flat.dxf", drawing)}
     )
@@ -217,6 +217,7 @@ def test_an_uploaded_floor_plan_is_read_checked_and_reported(env, tmp_path):
         "fp_read",
         "fp_checks",
         "fp_structure",
+        "fp_space",
         "fp_verify",
         "fp_report",
     ]

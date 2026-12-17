@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { ModelUnavailable } from "./Chat";
+import { Proposals } from "./Proposals";
 import type { ChatStatus, DesignChatReply, RunView } from "../types";
 
 // Design chat (OD-79): describe a floor plan, or change the one on screen. The model writes a typed
@@ -96,6 +97,10 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
     return (
       <section className="chat design-chat" aria-label="Design a floor plan">
         <ModelUnavailable reason={status.reason} what="The design chat needs a model connection" />
+        {/* The engine proposes without the model (stage D7): a designed plan can still be improved. */}
+        {editing && runId && (
+          <Proposals key={runId} runId={runId} modelAvailable={false} onAccepted={(id) => onStarted(id)} />
+        )}
       </section>
     );
   }
@@ -181,6 +186,12 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
                   {p}
                 </p>
               ))}
+              {t.reply?.engine && (
+                <p className={`proposal-decision ${t.reply.engine.decision}`}>
+                  Engine: {t.reply.engine.decision}
+                  {t.reply.engine.reasons[0] ? ` · ${t.reply.engine.reasons[0]}` : ""}
+                </p>
+              )}
               {t.runId && <p className="answer-cost">Laid out as run {t.runId}{t.reply?.cost_usd ? `, ${money(t.reply.cost_usd)}` : ""}</p>}
             </div>
           ),
@@ -217,6 +228,17 @@ export function DesignChat({ status, runId, view, onStarted, onNew, onAnswered }
           Send
         </button>
       </form>
+      {editing && runId && !busy && (
+        <Proposals
+          key={runId}
+          runId={runId}
+          modelAvailable={!!status?.available}
+          onAccepted={(id) => {
+            own.current.add(id);
+            onStarted(id);
+          }}
+        />
+      )}
       {status?.available && <p className="chat-meta">Briefs written by {status.model} through the Model Gateway.</p>}
     </section>
   );

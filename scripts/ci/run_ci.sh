@@ -37,6 +37,13 @@ else
     echo "SKIPPED: run 'npm install' in console/ first (needs Node.js; registry in console/.npmrc)"
 fi
 
+step "Pascal adapter: npm licence gate and tests (stage D8, OD-91)"
+if command -v node >/dev/null 2>&1 && [ -d pascal/node_modules ]; then
+    (cd pascal && npm run --silent licences && npm test --silent && echo "pascal adapter tests passed")
+else
+    echo "SKIPPED: run 'npm install' in pascal/ first (needs Node.js)"
+fi
+
 step "SBOM (Syft)"
 if command -v syft >/dev/null 2>&1; then
     mkdir -p build

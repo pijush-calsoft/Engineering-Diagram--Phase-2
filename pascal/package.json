@@ -1,0 +1,20 @@
+{
+  "name": "edp-pascal",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The platform's adapter to Pascal Editor's core, vendored in vendor/ (stage D8, OD-91)",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "licences": "node ../console/scripts/check-licences.mjs package-lock.json",
+    "test": "node build.mjs && node --test src/"
+  },
+  "dependencies": {
+    "@pascal-app/core": "1.1.6",
+    "@pascal-app/ifc-converter": "1.1.6"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "pack": "residential",
+  "file": "space.json",
+  "illustrative": true,
+  "status": "Illustrative space and height settings (stage D8, OD-91): stair targets, which rooms may stand over which, and the depth of an inferred beam under its slab. No building code has been chosen; replace with the project's code values (OD-80).",
+  "stair_targets": {
+    "maxRiserHeight": 0.18,
+    "minimumGoing": 0.25,
+    "targetGoing": 0.28,
+    "minimumHeadroom": 2.0,
+    "note": "Pascal Editor's stair design targets, in metres and by its names: they size every flight and Pascal measures each stair against them (going, comfort 2R+G of 0.60 to 0.65 m, headroom, riser)"
+  },
+  "stacking": {
+    "min_overlap_m2": 0.5,
+    "wet_over_habitable": "review",
+    "wet_over_dry": "review",
+    "note": "a wet room over a habitable one brings water and noise over it; a wet room with no wet room under it runs its drains sideways through the floor"
+  },
+  "beams": {
+    "downstand_mm": 400,
+    "note": "an inferred beam hangs this far under its slab; a door or window head in a wall along it must stay under the beam's soffit"
+  },
+  "opening_outside_room_m2": 0.05,
+  "opening_note": "the opening a stair cuts in the floor above may reach this far past its stair room before it is taken from a neighbouring room"
+}

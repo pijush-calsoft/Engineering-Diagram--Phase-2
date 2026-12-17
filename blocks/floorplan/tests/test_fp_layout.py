@@ -134,7 +134,13 @@ def test_two_storeys_get_a_stair_in_the_same_place():
     stairs = [bbox(r.polygon) for r in plan.rooms if r.type == "stair"]
     assert len(stairs) == 2 and stairs[0] == stairs[1]
     assert [lv.elevation for lv in plan.levels] == [0.0, 3000.0]
-    assert {f.code for f in flags} >= {"STAIR_ADDED", "STAIR_OPENING_NOT_MODELLED"}
+    assert "STAIR_ADDED" in {f.code for f in flags} and "STAIR_OPENING_NOT_MODELLED" not in {
+        f.code for f in flags
+    }
+    # The floor over the flight is cut away over the stair room (stage D8); the roof is not.
+    lower_stair = next(r for r in plan.rooms if r.type == "stair" and r.level == 0)
+    by_level = {s.level: s for s in plan.slabs}
+    assert by_level[1].holes == [lower_stair.polygon] and by_level[0].holes == [] and by_level[2].holes == []
     assert sum(1 for o in plan.openings if o.kind == "entrance") == 1
     # The narrow WC still gets room for its door.
     wc = bbox(next(r for r in plan.rooms if r.name == "WC").polygon)

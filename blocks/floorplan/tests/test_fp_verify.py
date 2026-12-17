@@ -29,7 +29,7 @@ def test_cross_checks_hold_on_a_designed_and_a_read_plan():
         v = verify(run, REQUIREMENTS)
         assert {c.id: c.passed for c in v.cross_checks} == dict.fromkeys(
             ["graph.parts", "plan.same", "areas.total", "loads.balance", "build.once", "build.after",
-             "rules.cover", "parts.known", "sources.all", "slabs.solver"], True
+             "rules.cover", "parts.known", "sources.all", "slabs.solver", "space.agree"], True
         )  # fmt: skip
         assert all(c.checked > 0 for c in v.cross_checks)
         verdicts = {r.id: r.verdict for r in v.requirements}
@@ -135,7 +135,7 @@ def test_the_block_writes_the_verification_and_stops_when_results_disagree(tmp_p
     for kind, art in (
         ("floor_plan", run.plan), ("building_graph", run.graph), ("building_flows", run.flows),
         ("build_sequence", run.sequence), ("design_intent", run.intent), ("domain_knowledge", run.knowledge),
-        ("plan_checks", run.checks), ("slab_checks", run.slabs),
+        ("plan_checks", run.checks), ("slab_checks", run.slabs), ("spatial_model", run.space),
     ):  # fmt: skip
         assert art is not None
         uri = "mem://in/floor_plan.json" if kind == "floor_plan" else f"mem://in/{kind}.json"
@@ -144,7 +144,7 @@ def test_the_block_writes_the_verification_and_stops_when_results_disagree(tmp_p
     result = FloorPlanVerify(store).run(BlockRequest(run_id="r1", inputs=inputs))
     assert result.status == "ok" and not {f.code for f in result.flags}
     v = Verification.model_validate_json(store.files[result.outputs[0].uri])
-    assert v.summary["cross_checks_passed"] == 10 and result.metrics["met"] == v.summary["met"]
+    assert v.summary["cross_checks_passed"] == 11 and result.metrics["met"] == v.summary["met"]
     # A result that disagrees with the plan stops the run.
     assert run.flows is not None
     run.flows.balance.foundations_kN -= 50

@@ -58,6 +58,7 @@ const STOP_TEXT: Record<string, string> = {
   fp_read: "Review the reading",
   fp_checks: "Review the rule checks",
   fp_structure: "Review the slab checks",
+  fp_space: "Review the 3D findings",
   fp_verify: "Review the cross-checks",
   fp_report: "Sign off the report",
 };

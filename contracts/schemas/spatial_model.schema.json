@@ -1,0 +1,552 @@
+{
+  "$defs": {
+    "Agreement": {
+      "description": "One quantity both Pascal and our code measure, and whether they agree.",
+      "properties": {
+        "agree": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agree"
+        },
+        "checked": {
+          "default": 0,
+          "title": "Checked",
+          "type": "integer"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "statement": {
+          "title": "Statement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "statement",
+        "agree"
+      ],
+      "title": "Agreement",
+      "type": "object"
+    },
+    "Finding": {
+      "description": "A problem in three dimensions, from Pascal's checks or ours, with the plan elements it is about.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "parts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "severity": {
+          "default": "review",
+          "enum": [
+            "info",
+            "review"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "pascal",
+            "edp"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "code",
+        "message"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "SourceLocator": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Handle"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "file_id",
+        "version",
+        "confidence"
+      ],
+      "title": "SourceLocator",
+      "type": "object"
+    },
+    "Space": {
+      "description": "A room as a volume: from its floor's top to the underside of the slab over it.",
+      "properties": {
+        "area_m2": {
+          "title": "Area M2",
+          "type": "number"
+        },
+        "ceiling_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ceiling Mm"
+        },
+        "clear_height_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clear Height Mm"
+        },
+        "floor_mm": {
+          "title": "Floor Mm",
+          "type": "number"
+        },
+        "level": {
+          "title": "Level",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        },
+        "volume_m3": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Volume M3"
+        }
+      },
+      "required": [
+        "room",
+        "name",
+        "level",
+        "floor_mm",
+        "area_m2"
+      ],
+      "title": "Space",
+      "type": "object"
+    },
+    "Stack": {
+      "description": "One room standing over another, and the plan area they share.",
+      "properties": {
+        "lower": {
+          "title": "Lower",
+          "type": "string"
+        },
+        "lower_habitable": {
+          "default": false,
+          "title": "Lower Habitable",
+          "type": "boolean"
+        },
+        "lower_wet": {
+          "default": false,
+          "title": "Lower Wet",
+          "type": "boolean"
+        },
+        "overlap_m2": {
+          "title": "Overlap M2",
+          "type": "number"
+        },
+        "upper": {
+          "title": "Upper",
+          "type": "string"
+        },
+        "upper_wet": {
+          "default": false,
+          "title": "Upper Wet",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "upper",
+        "lower",
+        "overlap_m2"
+      ],
+      "title": "Stack",
+      "type": "object"
+    },
+    "Stair": {
+      "description": "A stair room's stair as Pascal shapes and measures it.",
+      "properties": {
+        "comfort_mm": {
+          "title": "Comfort Mm",
+          "type": "number"
+        },
+        "diagnostics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "flights": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Flights",
+          "type": "array"
+        },
+        "going_mm": {
+          "title": "Going Mm",
+          "type": "number"
+        },
+        "headroom_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Headroom Mm"
+        },
+        "layout": {
+          "enum": [
+            "straight",
+            "l",
+            "u"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "level": {
+          "title": "Level",
+          "type": "integer"
+        },
+        "opening": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Opening"
+        },
+        "opening_m2": {
+          "default": 0.0,
+          "title": "Opening M2",
+          "type": "number"
+        },
+        "opening_outside_room_m2": {
+          "default": 0.0,
+          "title": "Opening Outside Room M2",
+          "type": "number"
+        },
+        "riser_mm": {
+          "title": "Riser Mm",
+          "type": "number"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        },
+        "to_level": {
+          "title": "To Level",
+          "type": "integer"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn"
+        }
+      },
+      "required": [
+        "room",
+        "level",
+        "to_level",
+        "layout",
+        "flights",
+        "riser_mm",
+        "going_mm",
+        "comfort_mm"
+      ],
+      "title": "Stair",
+      "type": "object"
+    },
+    "Walk": {
+      "description": "Whether a room can be walked to from outside, by Pascal's walking graph and by our routes.",
+      "properties": {
+        "ours": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ours"
+        },
+        "pascal": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pascal"
+        },
+        "room": {
+          "title": "Room",
+          "type": "string"
+        }
+      },
+      "required": [
+        "room"
+      ],
+      "title": "Walk",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "agreements": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Agreement"
+      },
+      "title": "Agreements",
+      "type": "array"
+    },
+    "engine": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Engine"
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "plan_uri": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Plan Uri"
+    },
+    "scene": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Scene",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "0.1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sources": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceLocator"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "spaces": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Space"
+      },
+      "title": "Spaces",
+      "type": "array"
+    },
+    "stacks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Stack"
+      },
+      "title": "Stacks",
+      "type": "array"
+    },
+    "stairs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Stair"
+      },
+      "title": "Stairs",
+      "type": "array"
+    },
+    "walks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Walk"
+      },
+      "title": "Walks",
+      "type": "array"
+    }
+  },
+  "title": "SpatialModel",
+  "type": "object"
+}

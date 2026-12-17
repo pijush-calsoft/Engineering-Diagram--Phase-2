@@ -506,6 +506,11 @@ export type DesignInfo = {
   changes: string[];
   assumptions: string[];
   brief_uri: string;
+  source?: "chat" | "proposal"; // stage D7: written by the model, or edits the person accepted
+  edits?: string[];
+  reviewer?: string | null;
+  decision?: "approved" | "referred" | "rejected" | null;
+  engine_reasons?: string[];
 };
 
 export type DesignChatReply = {
@@ -516,6 +521,7 @@ export type DesignChatReply = {
   assumptions: string[];
   problems: string[];
   cost_usd: number;
+  engine?: Disposition | null; // the engine's disposition of a change (stage D7, OD-90)
 };
 
 // Floor-plan checks (phase B, OD-79): contracts/schemas plan_checks and slab_checks.
@@ -684,3 +690,94 @@ export interface Verification {
   cross_checks: CrossCheck[];
   summary: Record<string, number>;
 }
+
+// AI proposes, the engine disposes (floor-plan stage D7, OD-90): contracts/schemas design_proposals.
+export type Tier = "must" | "should" | "cost";
+export type ProposalMeasure = { key: string; label: string; unit: string; tier: Tier; better: "lower" | "higher"; value: number | null };
+export type ProposalDelta = {
+  key: string;
+  label: string;
+  unit: string;
+  tier: Tier;
+  before: number | null;
+  after: number | null;
+  effect: "better" | "worse" | "same";
+};
+export type ProposalFinding = { code: string; message: string; parts: string[] };
+export type Proposal = {
+  id: string;
+  source: "engine" | "model" | "person";
+  title: string;
+  why: string;
+  edits: string[];
+  addresses: string[];
+  cites: string[];
+};
+export type Disposition = {
+  proposal: Proposal;
+  decision: "approved" | "referred" | "rejected";
+  reasons: string[];
+  rule: string | null;
+  validated: boolean;
+  verified: boolean;
+  changes: string[];
+  deltas: ProposalDelta[];
+  gains: string[];
+  costs: string[];
+  rank: number | null;
+  dominated_by: string | null;
+  reach: Record<string, number>;
+  stated_changed: string[];
+};
+export type ForesightPath = { edits: string[]; steps: { edit: string; change: string; values: (number | null)[] }[]; disposition: Disposition };
+export type DesignProposals = {
+  run_id: string;
+  locked: string[];
+  set_aside: string[];
+  chosen: string[];
+  measures: ProposalMeasure[];
+  findings: ProposalFinding[];
+  chosen_disposition: Disposition | null;
+  origin: { run_id: string; request: string; intents: number; brief_sha256: string; stated: string[] } | null;
+  foresight: { depth: number; beam: number; explored: number; pruned: number; paths: ForesightPath[] } | null;
+  dispositions: Disposition[];
+  policy: string[];
+  digest: string;
+};
+export type ProposeRequest = { locked: string[]; set_aside: string[]; chosen: string[]; person: string[][]; ask_model: boolean; depth: number };
+
+// Stage D8 (OD-91): the plan in three dimensions, checked by Pascal Editor's code and by ours.
+export type SpaceRoom = { room: string; name: string; level: number; floor_mm: number; ceiling_mm: number | null; clear_height_mm: number | null; area_m2: number; volume_m3: number | null };
+export type SpaceStack = { upper: string; lower: string; overlap_m2: number; upper_wet: boolean; lower_wet: boolean; lower_habitable: boolean };
+export type SpaceStair = {
+  room: string;
+  level: number;
+  to_level: number;
+  layout: "straight" | "l" | "u";
+  turn: "left" | "right" | null;
+  flights: number[];
+  riser_mm: number;
+  going_mm: number;
+  comfort_mm: number;
+  headroom_mm: number | null;
+  diagnostics: string[];
+  opening: [number, number][] | null;
+  opening_m2: number;
+  opening_outside_room_m2: number;
+};
+export type SpaceWalk = { room: string; pascal: boolean | null; ours: boolean | null };
+export type SpaceFinding = { source: "pascal" | "edp"; code: string; message: string; parts: string[]; severity: "info" | "review" };
+export type SpaceAgreement = { id: string; statement: string; agree: boolean | null; detail: string; checked: number };
+export type PascalNode = { id: string; type: string; parentId: string | null; [key: string]: unknown };
+export type SpatialModel = {
+  schema_version: string;
+  plan_uri: string | null;
+  engine: string | null;
+  spaces: SpaceRoom[];
+  stacks: SpaceStack[];
+  stairs: SpaceStair[];
+  walks: SpaceWalk[];
+  findings: SpaceFinding[];
+  agreements: SpaceAgreement[];
+  scene: PascalNode[];
+};
