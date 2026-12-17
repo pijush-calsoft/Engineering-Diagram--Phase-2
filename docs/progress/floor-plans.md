@@ -22,7 +22,8 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | D5 | Domain knowledge: the residential pack as a rule base with clauses, units and what each rule applies to (the code itself is OD-80) | **Built 2026-12-15** (OD-88) |
 | D6 | Verification and validation: requirements to rules, tests and evidence; cross-checks; validation on measured drawings | **Built 2026-12-16** (OD-89); measured drawings still to come |
 | D7 | Cooperative design: the engine, the model and the person propose; the engine validates, verifies and disposes of each; foresight over combinations; the person decides | **Built 2026-12-16** (OD-90); live model run still to come |
-| D8 | 3D spatial awareness: Pascal Editor's code vendored and used; stairs, openings, headroom and walking routes in 3D; Pascal's results and the platform's compared | **Built 2026-12-16** (OD-91); editing in 3D and IFC still to come |
+| D8 | 3D spatial awareness: Pascal Editor's code vendored and used; stairs, openings, headroom and walking routes in 3D; Pascal's results and the platform's compared | **Built 2026-12-16** (OD-91); editing in 3D and IFC: D9 |
+| D9 | Editing in 3D, round trip: Pascal's editor in the console; each edit read back into the plan, disposed of by the D7 engine and, once accepted, run as a change; IFC out and in through Pascal's converter | **Built 2026-12-17** (OD-92) |
 
 ## 1. Phase A (2026-12-02)
 
@@ -390,10 +391,65 @@ No Pascal hosted service, CDN or bundled asset is used: the viewer's asset paths
 
 ### Limits
 
-- The 3D view is for looking, not editing: editing through Pascal's editor and back into the plan is not built.
+- The 3D view is for looking, not editing: editing through Pascal's editor and back into the plan is stage D9 (§12).
 - Stairs are U-shaped with two flights; a straight or L stair needs a longer room than the layout gives.
-- IFC import and export through Pascal's converter are not wired.
+- IFC import and export through Pascal's converter: stage D9 (§12).
 - Pascal is upgraded by hand (VENDOR.md); the console bundles its viewer source (about 1.5 MB, loaded only when the view opens).
+
+## 12. Stage D9: editing in 3D, round trip (2026-12-17, OD-92)
+
+**Pascal Editor's own editor, and the platform's engine decides.** D8 let a person look at a plan in three dimensions. D9 lets them change it there, with Pascal's tools, and sends every change back through the same checks as any other: nothing an edit does reaches the plan until the engine of D7 has judged it and the person has accepted it.
+
+### The round trip
+
+1. **Edit in 3D** (above the plan) opens Pascal's editor on the run's scene: the one Pascal prepared and checked in the 3D step (`GET /api/runs/{run}/scene`). Walls, doors, windows, rooms and stairs are moved and resized with Pascal's tools, in 3D or on its 2D plan; its inspector sets sizes and positions by number.
+2. **Check the edit** sends the scene as it stands (`POST /api/runs/{run}/scene/check`). The scene is read back into a `floor_plan` (`scene_read.read_scene`) and disposed of as the person's own change (`proposals.dispose_plan`): rejected when it changes nothing (R1), changes a value the person fixed (R2), does not make a valid plan (R3) or fails the cross-checks (R4); referred when it costs a must-requirement, now fails a rule ("now fails: …"), changes what was asked for at the start or breaks an intent; approved otherwise. The verdict shows the changes in words, the gains and costs on every measure, and how far it reaches.
+3. **Accept as a change** (`POST /api/runs/{run}/scene/accept`) disposes of it once more and, unless rejected, starts a change run on the floor-plan read pipeline: its input is the edited scene, its parent the run edited. It is checked like any plan (rules, slab, 3D, verification) and against what the earlier plan meant to keep (D4).
+
+### Reading a scene back
+
+| Plan part | From the scene |
+|---|---|
+| Levels | Level nodes with walls or rooms (a roof's level is a support level, not a storey); elevations added up from the heights |
+| Rooms | Zones: name, outline and type (from the scene's metadata, else the base plan, else the room's name by the pack's reading words). Pascal's editor finds rooms again whenever walls change (its space detection) and draws them to the walls' centrelines; an edge on a centreline is moved to the wall's face, so a room is measured as the plan measures it (its clear floor) |
+| Walls | Wall nodes; the rooms each bounds worked out again from the outlines; outside walls kept from the base plan, else a wall with a room on one side only |
+| Doors and windows | Hosted by their walls, the offset from Pascal's wall-local position; the rooms a door joins found from the outlines |
+| Slabs | Slab nodes; the stair openings worked out again from the stair rooms below |
+| Footprint | The outside walls' extent |
+
+What it cannot read is flagged for review, not guessed (`SCENE_ROOM_TYPE`, `SCENE_OPENING_UNHOSTED`, `SCENE_OPENING_PAST_WALL`, `SCENE_DOOR_ONE_SIDE`, `SCENE_ROOM_OFF_WALLS`, …). Every element cites its scene node, and the scene its SHA-256.
+
+### IFC
+
+A run's plan goes out as an IFC4 file written by Pascal's exporter from the run's scene (`GET /api/runs/{run}/plan.ifc`; the same plan gives the same file). An IFC file is a new input (Fabric kind `ifc`, beside `pascal_scene`): `fp_read` turns it into a scene with Pascal's converter (on `web-ifc`, in the Node adapter) and reads it as above, room types from the rooms' names.
+
+### What was built
+
+| Piece | Files |
+|---|---|
+| Pascal's editor and IFC converter source at commit d1b6ab78; every change recorded | `pascal/vendor/editor/`, `pascal/vendor/ifc-converter/`, `pascal/vendor/VENDOR.md` |
+| Adapter: `ifc_export`, `ifc_import`, `detect_rooms` (Pascal's space detection) and their tests | `pascal/src/service.mjs`, `pascal/src/service.test.mjs`, `pascal/build.mjs` |
+| A scene read back into a plan | `blocks/floorplan/src/edp_floorplan/scene_read.py` |
+| An edited plan disposed of as the person's change; `measure` (an assessment of a plan as it stands); `plan_brief` | `blocks/floorplan/src/edp_floorplan/proposals.py` |
+| `fp_read` reads Pascal scenes and IFC files; the Fabric detects them | `blocks/floorplan/src/edp_floorplan/block.py`, `platform/fabric/src/edp_fabric/filetype.py` |
+| API: scene, check, accept, IFC; stand-in icons for Pascal's panels | `orchestrator/src/edp_orchestrator/server.py` |
+| Console: **Edit in 3D**, Pascal's editor in its own page with the engine's verdict beside it; stand-ins for Next.js, Iconify, PDF export and AI geometry scripts; Tailwind v4 for that page only | `console/edit3d.html`, `console/src/edit3d/`, `console/src/components/EditView.tsx`, `console/src/shims/`, `console/src/pascalBoot.ts`, `console/vite.config.ts` |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `npm test` in `pascal/` | 8 passed: D8's six, the room Pascal finds from four walls, a scene out to IFC and back |
+| `uv run pytest blocks/floorplan/tests/test_fp_scene_read.py` | 8 passed: a two-storey house reads back from its scene as the same plan; rooms Pascal redraws read back to the same areas; nothing changed is rejected (R1), a door slid 300 mm approved, the WC drawn smaller with its area fixed rejected (R2), a wall moved so the WC is 0.7 m wide referred with "now fails: wc width"; an added door is listed with the two rooms it joins; types from names; out to IFC and back gives the same rooms, walls and openings |
+| `uv run pytest orchestrator/tests/test_console_scene.py` | 2 passed: through the API, a door moved in the scene is approved, accepted with a reviewer and run as a change whose plan has the door 300 mm along; a plan out to IFC and uploaded back reads the same rooms |
+| Console, a two-storey house | Pascal's editor opens the run's scene in 3D and on its 2D plan. The scene as loaded is rejected (R1, nothing changed). The WC door widened to 1.00 m in Pascal's inspector is approved ("moves or resizes door L0.D7", better on build time and foundation load, worse on nothing) and accepted: the change run reads the scene (the door 1000 mm wide, every room's area unchanged) and runs to the 3D step. Every request stays on the console's origin |
+
+### Limits
+
+- The reviewer who accepts an edit is fixed until the console has sign-in (as in D7).
+- Adding or removing a storey in the editor is read, but the layout's stair rules were written for the storeys it made.
+- IFC files from other tools are read as far as Pascal's converter reads them; their room names must match the pack's words, or the rooms are flagged.
+- An edit the engine refers is decided by the person accepting it; there is no separate sign-off step.
 
 ## Pending (all phases)
 

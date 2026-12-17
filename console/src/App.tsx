@@ -168,7 +168,7 @@ export function App() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [results, setResults] = useState<DesignResults>(NO_RESULTS);
   const [previous, setPrevious] = useState<{ runId: string; margin: number; thickness: number | null } | null>(null);
-  const [surface, setSurface] = useState<"drawing" | "model" | "space">("drawing");
+  const [surface, setSurface] = useState<"drawing" | "model" | "space" | "edit">("drawing");
   const [space, setSpace] = useState<SpatialModel | null>(null);
   const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null);
   const [spend, setSpend] = useState<Spend | null>(null);
@@ -359,6 +359,18 @@ export function App() {
     },
     [refresh, follow],
   );
+
+  // Stage D9: the 3D editor's page (in a frame) says when the person accepted an edit and a change run started.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.data?.type !== "edp-edit3d-accepted" || typeof e.data.runId !== "string") return;
+      setSurface("drawing");
+      refreshRuns();
+      open(e.data.runId);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [open, refreshRuns]);
 
   // A run can be opened by link: ?run=<id>
   useEffect(() => {
@@ -812,9 +824,21 @@ export function App() {
                       3D space (Pascal)
                     </button>
                   )}
+                  {space && space.scene.length > 0 && (
+                    <button className="layer" aria-pressed={surface === "edit"} onClick={() => setSurface("edit")}>
+                      Edit in 3D
+                    </button>
+                  )}
                 </div>
               )}
-              {plan && runId && surface === "space" && space ? (
+              {plan && runId && surface === "edit" && space ? (
+                <iframe
+                  key={runId}
+                  className="edit-3d-frame"
+                  title="Edit in 3D (Pascal)"
+                  src={`/edit3d.html?run=${encodeURIComponent(runId)}`}
+                />
+              ) : plan && runId && surface === "space" && space ? (
                 <Suspense fallback={<div className="workspace-empty">Loading Pascal's viewer…</div>}>
                   <SpaceView model={space} />
                 </Suspense>

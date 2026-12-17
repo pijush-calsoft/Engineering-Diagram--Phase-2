@@ -1,24 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { OrbitControls } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { loadPlugin, useScene } from "@pascal-app/core";
-import { configureViewer, useViewer, Viewer } from "@pascal-app/viewer";
-import { renderDefinitions } from "@pascal-app/nodes/builtin-definitions";
-import { builtinPluginMetadata } from "@pascal-app/nodes/builtin-plugin-metadata";
+import { useScene } from "@pascal-app/core";
+import { useViewer, Viewer } from "@pascal-app/viewer";
+import { pascalReady } from "../pascalBoot";
 import type { SpatialModel } from "../types";
 
 // Stage D8 (OD-91): the plan in three dimensions in Pascal Editor's own viewer (vendored in ../pascal/vendor,
-// MIT), with what Pascal's checks and ours found beside it. Pascal's elements are drawn by its render
-// definitions only; its editor panels are not loaded. Assets resolve on the console's own origin, never on
-// Pascal's hosted services (VENDOR.md).
-let ready: Promise<void> | null = null;
-function pascalReady(): Promise<void> {
-  if (!ready) {
-    configureViewer({ assetsBaseUrl: "/pascal-assets" });
-    ready = loadPlugin({ ...builtinPluginMetadata, nodes: renderDefinitions });
-  }
-  return ready;
-}
+// MIT), with what Pascal's checks and ours found beside it. Pascal's plugin is loaded once for the page,
+// shared with the editor (stage D9, pascalBoot.ts).
 
 type LevelMode = "stacked" | "exploded" | "solo";
 type WallMode = "up" | "cutaway";

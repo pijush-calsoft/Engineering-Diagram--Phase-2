@@ -39,7 +39,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -52,16 +52,16 @@ from edp_b1_parser.mesh import Mesh, mesh_of
 from edp_catalogue import Catalogue
 from edp_catalogue.answer import CitedAnswer, Turn, cited_answer, facts_from_run
 from edp_catalogue.lineage import lineage_records, openlineage_events, to_jsonl
-from edp_contracts import Artifact, Block, SourceLocator
+from edp_contracts import Artifact, Block, Flag, SourceLocator
 from edp_contracts.artifacts.design_graph import DesignGraph
 from edp_contracts.artifacts.design_intent import DesignIntent
 from edp_contracts.artifacts.design_proposals import DesignProposals, Disposition, Origin
 from edp_contracts.artifacts.floor_plan import SCHEMA_VERSION as PLAN_SCHEMA_VERSION
-from edp_contracts.artifacts.floor_plan import PlanBrief
+from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief
 from edp_contracts.artifacts.geometry import Geometry
 from edp_contracts.registry import discover_blocks
 from edp_fabric import FabricStore, IngestResult, UnsupportedTypeError
-from edp_floorplan import LayoutError, PackError, design_turn, load_layout
+from edp_floorplan import LayoutError, PackError, design_turn, load_layout, write_dxf
 from edp_floorplan import Turn as DesignTurn
 from edp_floorplan import layout as lay_out
 from edp_floorplan.chat import model_proposer
@@ -69,6 +69,8 @@ from edp_floorplan.proposals import (
     EditError,
     assess,
     dispose,
+    dispose_plan,
+    measure,
     proposal,
     propose_and_dispose,
     settled,
@@ -184,6 +186,23 @@ class AcceptRequest(BaseModel):
 class AcceptReply(BaseModel):
     run_id: str
     disposition: Disposition
+
+
+class SceneEdit(BaseModel):
+    """A plan edited in 3D (stage D9, OD-92): Pascal Editor's scene graph as it saves it."""
+
+    scene: dict
+    locked: list[str] = []  # brief keys the person fixed (D7): an edit that changes one is rejected
+    reviewer: str | None = None  # who accepts it (needed to accept)
+    title: str | None = None
+
+
+class SceneReply(BaseModel):
+    disposition: Disposition
+    flags: list[Flag] = []  # what reading the scene back found
+    added: list[str] = []  # plan ids of what the person added in 3D
+    removed: list[str] = []  # plan ids of what they took away
+    run_id: str | None = None  # the change run, once accepted
 
 
 class DesignChat(BaseModel):
@@ -499,8 +518,10 @@ class Console:
             raise LookupError("the floor-plan reader (edp-floorplan) is not installed")
         with self.write_lock:
             upload = self.fabric.ingest(filename, data, uploader="console")
-        if pipeline == FLOOR_PLAN_READ and upload.kind != "dxf":
-            raise UnsupportedTypeError("floor plans are read from DXF drawings (PDF and scans: OD-82)")
+        if pipeline == FLOOR_PLAN_READ and upload.kind not in ("dxf", "pascal_scene", "ifc"):
+            raise UnsupportedTypeError(
+                "floor plans are read from DXF drawings, Pascal scenes and IFC files (PDF and scans: OD-82)"
+            )
         # Blocks 4 to 8 run only for a run that names its domain pack (edp_kit.passthrough).
         params: dict = {"data_class": data_class}
         if domain_pack:
@@ -751,6 +772,109 @@ class Console:
         with self.write_lock:
             self.fabric.write(new, "fp_propose", "accepted.json", d.model_dump_json(indent=2).encode())
         return AcceptReply(run_id=new, disposition=d)
+
+    # -- stage D9 (OD-92): editing in 3D, round trip ------------------------------------------------------
+
+    def _artifact_uri(self, run_id: str, kind: str) -> str | None:
+        uris = [
+            r.artifact.uri
+            for r in self.catalogue.by_run(run_id)
+            if r.artifact.kind == kind and r.artifact.uri.startswith("fabric://")
+        ]
+        return uris[-1] if uris else None
+
+    def run_scene(self, run_id: str) -> dict:
+        """The run's plan as Pascal's editor loads it (its ``SceneGraph``): the scene Pascal prepared and
+        checked in the 3D step (stairs shaped, openings cut). ``LookupError`` when the run has none."""
+        uri = self._artifact_uri(run_id, "spatial_model")
+        if uri is None:
+            raise LookupError(f"run {run_id} has no 3D model yet (the 3D step has not run)")
+        nodes = json.loads(self.fabric.read(uri)).get("scene") or []
+        if not nodes:
+            raise LookupError(f"run {run_id} was not modelled by Pascal (Node.js or pascal/ not built)")
+        return {
+            "nodes": {n["id"]: n for n in nodes},
+            "rootNodeIds": [n["id"] for n in nodes if n.get("parentId") is None],
+        }
+
+    def _scene_base(
+        self, run_id: str
+    ) -> tuple[FloorPlan, Any, DesignIntent | None, DesignIntent | None, list[str]]:
+        """What a 3D edit of ``run_id`` is judged against: its plan measured as it stands, what it means to
+        keep, and (for a line of runs that began in the design chat) the first plan's intents and stated
+        values."""
+        uri = self._artifact_uri(run_id, "floor_plan")
+        if uri is None:
+            raise LookupError(f"run {run_id} has no floor plan")
+        plan = FloorPlan.model_validate_json(self.fabric.read(uri))
+        root: str | None = run_id
+        seen: set[str] = set()
+        while root is not None and root not in self.designs and root not in seen:
+            seen.add(root)
+            root = self.parent.get(root)
+        origin, stated, brief = None, [], None
+        if root is not None and root in self.designs:
+            ctx = self.design_context(root)
+            origin, stated = ctx["origin_intent"], ctx["stated"]
+            if root == run_id:
+                brief = ctx["brief"]
+        base = measure(plan, [], brief, FLOOR_PLAN_PACK, origin=origin)
+        return plan, base, self._intent_of(run_id), origin, stated
+
+    def scene_check(self, run_id: str, q: SceneEdit) -> SceneReply:
+        """Read an edited scene back into a plan and dispose of it as the person's own change (not started).
+        ``SceneError`` when the scene cannot be read."""
+        from edp_floorplan.pack import load_json
+        from edp_floorplan.scene_read import read_scene
+
+        plan, base, previous, origin, stated = self._scene_base(run_id)
+        got = read_scene(q.scene, base=plan, reading=load_json(FLOOR_PLAN_PACK, "reading.json"))
+        d, _ = dispose_plan(got.plan, got.flags, base, FLOOR_PLAN_PACK, previous=previous, origin=origin,
+                            locked=q.locked, stated=stated, title=q.title or "")  # fmt: skip
+        return SceneReply(disposition=d, flags=got.flags, added=got.added, removed=got.removed)
+
+    def scene_accept(self, run_id: str, q: SceneEdit) -> SceneReply:
+        """The person accepts a plan edited in 3D: disposed of once more and, unless rejected, a run starts as
+        a change of ``run_id`` that reads the scene (pipeline ``floor_plan_read``) and checks it like any
+        plan, against what the earlier plan meant to keep. ``EditError`` when the engine rejects it."""
+        if not q.reviewer:
+            raise EditError("a reviewer is needed to accept a change")
+        reply = self.scene_check(run_id, q)
+        d = reply.disposition
+        if d.decision == "rejected":
+            raise EditError("; ".join(d.reasons) or "the engine rejected the change")
+        data = json.dumps(q.scene, sort_keys=True).encode()
+        with self.write_lock:
+            upload = self.fabric.ingest(f"{run_id}-edited-in-3d.json", data, uploader="console")
+        params: dict = {
+            "data_class": self.params.get(run_id, {}).get("data_class", "client"),
+            "pipeline": FLOOR_PLAN_READ,
+            "domain_pack": FLOOR_PLAN_PACK,
+            "base_plan": self._artifact_uri(run_id, "floor_plan"),
+            "edited_in_3d": {"reviewer": q.reviewer, "decision": d.decision, "changes": d.changes},
+        }
+        if (previous := self._artifact_uri(run_id, "design_intent")) is not None:
+            params["previous_intent"] = previous
+        started = self._launch(upload, params, parent=run_id)
+        with self.write_lock:
+            self.fabric.write(
+                started.run_id, "fp_scene", "accepted.json", d.model_dump_json(indent=2).encode()
+            )
+        return reply.model_copy(update={"run_id": started.run_id})
+
+    def plan_ifc(self, run_id: str) -> bytes:
+        """The run as an IFC file (IFC4), written by Pascal's exporter from the run's scene."""
+        from edp_floorplan import pascal
+
+        scene = self.run_scene(run_id)
+        started = self.started.get(run_id)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started or 0))
+        got = pascal.shared().call(
+            "ifc_export", nodes=list(scene["nodes"].values()), name=run_id, timestamp=stamp
+        )
+        if not got.get("ifc"):
+            raise LookupError(f"Pascal could not export run {run_id}: {got.get('errors')}")
+        return str(got["ifc"]).encode("utf-8")
 
     def design_history(self, run_id: str) -> list[DesignInfo]:
         """The design-chat turns that led to a floor-plan run, oldest first."""
@@ -1443,6 +1567,60 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
         except EditError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @app.get("/api/runs/{run_id}/scene")
+    def run_scene(run_id: str) -> JSONResponse:
+        """The run's plan as a Pascal Editor scene graph, for the 3D editor (stage D9, OD-92)."""
+        if not console.known(run_id):
+            raise HTTPException(status_code=404, detail=f"no run {run_id}")
+        try:
+            return JSONResponse(console.run_scene(run_id))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    def _floor_plan_run(run_id: str) -> None:
+        if not (run_id in console.designs or console.is_read(run_id)):
+            raise HTTPException(status_code=404, detail=f"run {run_id} is not a floor-plan run")
+
+    @app.post("/api/runs/{run_id}/scene/check", response_model=SceneReply)
+    def scene_check(run_id: str, body: SceneEdit) -> SceneReply:
+        """An edited scene read back and disposed of by the engine; nothing starts."""
+        from edp_floorplan.scene_read import SceneError
+
+        _floor_plan_run(run_id)
+        try:
+            return console.scene_check(run_id, body)
+        except SceneError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/runs/{run_id}/scene/accept", response_model=SceneReply)
+    def scene_accept(run_id: str, body: SceneEdit) -> SceneReply:
+        """The person accepts a plan edited in 3D: checked once more, and a change run starts."""
+        from edp_floorplan.scene_read import SceneError
+
+        _floor_plan_run(run_id)
+        try:
+            return console.scene_accept(run_id, body)
+        except (SceneError, EditError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/runs/{run_id}/plan.ifc")
+    def plan_ifc(run_id: str) -> Response:
+        """The plan as an IFC4 file, written by Pascal's exporter (stage D9)."""
+        _floor_plan_run(run_id)
+        try:
+            data = console.plan_ifc(run_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return Response(
+            content=data,
+            media_type="application/x-step",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-plan.ifc"'},
+        )
+
     @app.get("/api/runs/{run_id}/design", response_model=list[DesignInfo])
     def design(run_id: str) -> list[DesignInfo]:
         """The design-chat turns that led to a floor-plan run, oldest first."""
@@ -1455,7 +1633,12 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
         """The plan drawing: written by fp_design, or the uploaded drawing a plan was read from."""
         data = console.block_output(run_id, "fp_design", "dxf") if run_id in console.designs else None
         if console.is_read(run_id):
-            data = console.fabric.read(console.uploads[run_id].uri)
+            upload = console.uploads[run_id]
+            if upload.kind == "dxf":
+                data = console.fabric.read(upload.uri)
+            elif (uri := console._artifact_uri(run_id, "floor_plan")) is not None:
+                # A plan read from a 3D model or an IFC file: its drawing, written from the plan read.
+                data = write_dxf(FloorPlan.model_validate_json(console.fabric.read(uri)))[0]
         if data is None:
             raise HTTPException(status_code=404, detail=f"run {run_id} has no plan drawing")
         return Response(
@@ -1486,6 +1669,22 @@ def create_app(console: Console, local_only: bool = False) -> FastAPI:
             return json.loads(path.read_bytes())
         except (OSError, ValueError) as exc:  # missing, a folder, or not JSON
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/icons/{name:path}")
+    def pascal_icon(name: str) -> Response:
+        """A plain stand-in for one of Pascal Editor's panel icons (stage D9, OD-92): its own icons carry no
+        licence (Pascal's ASSETS.md) and are not shipped, so each draws as a tile with the name's first
+        letter.
+        """
+        stem = name.rsplit("/", 1)[-1].split(".", 1)[0]
+        letter = next((ch.upper() for ch in stem if ch.isalnum()), "?")
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+            '<rect x="2" y="2" width="20" height="20" rx="5" fill="#8a94a6" fill-opacity="0.28"/>'
+            f'<text x="12" y="16.5" font-family="sans-serif" font-size="12" text-anchor="middle" '
+            f'fill="#5b6475">{letter}</text></svg>'
+        )
+        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
 
     if CONSOLE_DIST.is_dir():
         app.mount("/", ConsoleFiles(directory=CONSOLE_DIST, html=True), name="console")

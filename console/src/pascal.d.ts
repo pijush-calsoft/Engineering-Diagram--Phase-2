@@ -5,6 +5,8 @@ declare module "@pascal-app/core" {
   export function loadPlugin(plugin: { id: string; apiVersion: number; nodes: unknown[] }): Promise<void>;
   export const useScene: {
     getState(): {
+      nodes: PascalSceneNodes;
+      rootNodeIds: string[];
       setScene(nodes: PascalSceneNodes, rootNodeIds: string[]): void;
       clearScene(): void;
       setReadOnly?(readOnly: boolean): void;
@@ -27,9 +29,24 @@ declare module "@pascal-app/viewer" {
   };
   export function configureViewer(options: { assetsBaseUrl?: string; sfxBaseUrl?: string; iconsBaseUrl?: string }): void;
 }
-declare module "@pascal-app/nodes/builtin-definitions" {
-  export const renderDefinitions: unknown[];
+declare module "@pascal-app/nodes" {
+  export const builtinPlugin: { id: string; apiVersion: number; nodes: unknown[] };
 }
-declare module "@pascal-app/nodes/builtin-plugin-metadata" {
-  export const builtinPluginMetadata: { id: string; apiVersion: number };
+// Stage D9 (OD-92): Pascal's editor, as the console mounts it.
+declare module "@pascal-app/editor" {
+  import type { ComponentType, ReactNode } from "react";
+  type SceneGraph = { nodes: Record<string, unknown>; rootNodeIds: string[] };
+  export type EditorProps = {
+    layoutVersion?: "v1" | "v2";
+    projectId?: string | null;
+    projectName?: string | null;
+    onLoad?: () => Promise<SceneGraph | string | null>;
+    onSave?: (scene: SceneGraph, options?: { keepalive?: boolean }) => Promise<void>;
+    onDirty?: () => void;
+    navbarSlot?: ReactNode;
+    viewerToolbarRight?: ReactNode;
+    disablePostFx?: boolean;
+    guardAgainstSceneWipe?: boolean;
+  };
+  export const Editor: ComponentType<EditorProps>;
 }
