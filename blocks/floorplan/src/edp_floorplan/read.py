@@ -37,6 +37,7 @@ from scipy import ndimage  # type: ignore[import-untyped]  # scipy ships no type
 from edp_contracts import Flag, SourceLocator
 from edp_contracts.artifacts.floor_plan import FloorPlan, Level, Opening, Room, Slab, Wall
 from edp_floorplan.pack import LayoutPack, PackError, PackJson
+from edp_floorplan.plangeom import cells_outline, polygon_area, simplify
 
 UNITS = {1: 25.4, 2: 304.8, 4: 1.0, 5: 10.0, 6: 1000.0}  # $INSUNITS -> mm
 AREA_TEXT = re.compile(r"^\s*[-+]?\d+(?:[.,]\d+)?\s*(?:m²|m2|sq\.?\s*m|m\^2)?\s*$", re.IGNORECASE)
@@ -415,46 +416,14 @@ def _clusters(
 
 
 def outline(mask: Any, x0: float, y0: float, res: float) -> list[tuple[float, float]]:
-    """The outer boundary of a set of grid cells as a polygon (mm), corners only, counter-clockwise.
-
-    Every cell edge between a cell in the set and one outside it is a boundary edge, directed so the set lies
-    on its left; the edges chain into closed walks and the longest is the outline. Cells touching only at a
-    corner stay in one walk; a free-standing hole (a column inside an open space) is not in the outline."""
+    """The outer boundary of a set of grid cells as a polygon (mm), corners only, counter-clockwise
+    (``plangeom.cells_outline`` on an even grid)."""
     ny, nx = mask.shape
-    nxt: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
-    for j, i in np.argwhere(mask):
-        j, i = int(j), int(i)
-        if j == 0 or not mask[j - 1, i]:
-            nxt[(i, j)].append((i + 1, j))  # bottom edge, west to east
-        if i == nx - 1 or not mask[j, i + 1]:
-            nxt[(i + 1, j)].append((i + 1, j + 1))  # east edge, south to north
-        if j == ny - 1 or not mask[j + 1, i]:
-            nxt[(i + 1, j + 1)].append((i, j + 1))  # top edge, east to west
-        if i == 0 or not mask[j, i - 1]:
-            nxt[(i, j + 1)].append((i, j))  # west edge, north to south
-    # Every vertex has as many boundary edges in as out, so the edges touching one another form a closed walk
-    # that uses each edge once (Hierholzer). Its shoelace area is the cells' area even where cells touch only
-    # at a corner.
-    loops: list[list[tuple[int, int]]] = []
-    for v0 in list(nxt):
-        if not nxt[v0]:
-            continue
-        stack, walk = [v0], []
-        while stack:
-            v = stack[-1]
-            if nxt.get(v):
-                stack.append(nxt[v].pop())
-            else:
-                walk.append(stack.pop())
-        walk.reverse()
-        loops.append(walk[:-1])
-    best = max(loops, key=len) if loops else []
-    corners = []
-    for k, p in enumerate(best):
-        a, c = best[k - 1], best[(k + 1) % len(best)]
-        if (p[0] - a[0], p[1] - a[1]) != (c[0] - p[0], c[1] - p[1]):  # direction changes: a corner
-            corners.append((round(x0 + p[0] * res, 1), round(y0 + p[1] * res, 1)))
-    return corners
+    return cells_outline(
+        lambda i, j: bool(mask[j, i]),
+        [x0 + i * res for i in range(nx + 1)],
+        [y0 + j * res for j in range(ny + 1)],
+    )
 
 
 def room_type(name: str, reading: PackJson) -> str:
@@ -553,6 +522,8 @@ class _Reader:
         self.flags: list[Flag] = []
         self.name = name
         self.res = float(reading.data.get("grid_mm", 50))
+        self.outlines: dict[int, list[tuple[float, float]]] = {}  # per level, when not a rectangle
+        self.bands: Any = None
         tr = reading.data.get("wall_thickness_mm") or [60, 600]
         self.tmin, self.tmax = float(tr[0]), float(tr[1])
         self.merge_gap = float(reading.data.get("merge_gap_mm", 3000))
@@ -653,7 +624,8 @@ class _Reader:
                 Slab(
                     id=f"L{index}.S",
                     level=index,
-                    polygon=[(0.0, 0.0), (fp[0], 0.0), (fp[0], fp[1]), (0.0, fp[1])],
+                    polygon=self.outlines.get(index)
+                    or [(0.0, 0.0), (fp[0], 0.0), (fp[0], fp[1]), (0.0, fp[1])],
                     thickness=slab_t,
                     top=index * H,
                     sources=[self.assumed("slab_thickness", "storey_height")],
@@ -669,7 +641,7 @@ class _Reader:
             Slab(
                 id="ROOF",
                 level=n,
-                polygon=[(0.0, 0.0), (fp0[0], 0.0), (fp0[0], fp0[1]), (0.0, fp0[1])],
+                polygon=self.outlines.get(0) or [(0.0, 0.0), (fp0[0], 0.0), (fp0[0], fp0[1]), (0.0, fp0[1])],
                 thickness=slab_t,
                 top=n * H,
                 sources=[self.assumed("slab_thickness", "storey_height")],
@@ -706,6 +678,7 @@ class _Reader:
         plan = FloorPlan(
             name=plan_name or "Floor plan",
             footprint=(round(fp0[0], 1), round(fp0[1], 1)),
+            outline=self.outlines.get(0) or [],
             levels=out_levels,
             walls=all_walls,
             openings=all_ops,
@@ -793,7 +766,38 @@ class _Reader:
                 pass  # leaves and jambs: the arc gives the opening
         gaps = self.merge_windows(gaps)
         g.fill()
+        # The outline (stage D10): the cells inside the outside walls, their corners put on the walls' faces;
+        # kept only when it is not the footprint's rectangle (an L-shaped plan).
+        faces_x, faces_y = {0.0, W}, {0.0, D}
+        for p in pieces:
+            along, across = {p.lo, p.hi}, {p.c - p.t / 2, p.c + p.t / 2}
+            faces_x |= along if p.axis == "h" else across
+            faces_y |= across if p.axis == "h" else along
+
+        def snap(v: float, faces: set[float]) -> float:
+            best = min(faces, key=lambda f: abs(f - v))
+            return round(best, 1) if abs(best - v) <= 2 * g.res else v
+
+        shut = Grid(0.0, 0.0, W, D, self.res)  # the walls with their openings shut
+        shut.block = g.block.copy()
+        t_max = max(p.t for p in pieces)
+        for gap in gaps:
+            if gap.axis == "h":
+                shut.rect(gap.lo, gap.c - t_max / 2, gap.hi, gap.c + t_max / 2)
+            else:
+                shut.rect(gap.c - t_max / 2, gap.lo, gap.c + t_max / 2, gap.hi)
+        shut.fill()
+        cells = outline(shut.labels != shut.outside, g.x0, g.y0, g.res)
+        shape = simplify([(snap(x, faces_x), snap(y, faces_y)) for x, y in cells])
+        self.outlines[index] = shape if len(shape) > 4 else []
         walls = self.join(pieces, gaps)
+        bands = Grid(0.0, 0.0, W, D, self.res)  # each wall's band, across its openings: no room's floor
+        for p, _ in walls:
+            if p.axis == "h":
+                bands.rect(p.lo, p.c - p.t / 2, p.hi, p.c + p.t / 2)
+            else:
+                bands.rect(p.c - p.t / 2, p.lo, p.c + p.t / 2, p.hi)
+        self.bands = bands.block
         rooms, room_at = self.rooms(index, ents, sh, g, pieces)
         out_walls: list[Wall] = []
         out_ops: list[Opening] = []
@@ -1235,6 +1239,12 @@ class _Reader:
             (round(rx1, 1), round(ry1, 1)),
             (round(rx0, 1), round(ry1, 1)),
         ]
+        shape = None if shared else self.l_shape(g, mask, faces, snap)
+        if shape is not None:  # an L-shaped room (stage D10): its cells less the walls, on the wall faces
+            polygon, area, confidence = shape, polygon_area(shape) / 1e6, 0.9
+            self.flags = [
+                f for f in self.flags if not (f.code == "ROOM_NOT_RECTANGULAR" and e.handle in str(f.target))
+            ]
         if shared:
             # A share of an open space is not a rectangle: its outline follows its own cells.
             polygon = outline(grown, g.x0, g.y0, g.res / 2) or polygon
@@ -1247,6 +1257,27 @@ class _Reader:
             area_m2=round(area, 2),
             sources=[self.loc([e.handle], e.layer, confidence)],
         )
+
+    def l_shape(self, g: Grid, mask: Any, faces: Any, snap: Any) -> list[tuple[float, float]] | None:
+        """A room's outline when it is not a rectangle: its cells less the walls' bands (so the recess of a
+        doorway is not floor), traced and put on the wall faces. None for a rectangle, or when the outline
+        does not match the cells."""
+        body = mask & ~self.bands if self.bands is not None else mask
+        body = ndimage.binary_opening(body, structure=np.ones((3, 3), dtype=bool))
+        if not body.any():
+            return None
+        cells = outline(body, g.x0, g.y0, g.res)
+        if len(cells) <= 4:
+            return None
+        xs0, ys0 = [p[0] for p in cells], [p[1] for p in cells]
+        xf, yf = faces("v", min(ys0), max(ys0)), faces("h", min(xs0), max(xs0))
+        shape = simplify([(round(snap(x, xf), 1), round(snap(y, yf), 1)) for x, y in cells])
+        if len(shape) <= 4:
+            return None
+        counted = float(mask.sum()) * g.res**2
+        if abs(polygon_area(shape) - counted) > 0.1 * counted:
+            return None
+        return shape
 
     @staticmethod
     def joined_lines(labels: list[Ent]) -> list[Ent]:

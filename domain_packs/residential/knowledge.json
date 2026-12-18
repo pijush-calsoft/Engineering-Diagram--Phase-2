@@ -126,6 +126,30 @@
       "reference": null
     },
     {
+      "id": "access.through_room",
+      "title": "A room entered through a room that suits it",
+      "category": "access",
+      "applies_to": "room",
+      "quantity": "a room of a type rules.json:rules.through_hosts allows, beside a room the hall, stair or entrance does not lead to",
+      "unit": null,
+      "comparison": "exists",
+      "why": "an en-suite through its bedroom is planned; a WC through a kitchen, or a bedroom through a bathroom, is not",
+      "clause": null,
+      "reference": null
+    },
+    {
+      "id": "door_clear_zone",
+      "title": "Each door opens clear of the others",
+      "category": "access",
+      "applies_to": "door",
+      "quantity": "a clear zone (the leaf's sweep on the side it opens into, a walkway on the other, as Pascal Editor keeps clear in front of a door) that no other door's overlaps",
+      "unit": null,
+      "comparison": "exists",
+      "why": "two doors whose leaves sweep the same floor hit each other or the person going through",
+      "clause": null,
+      "reference": null
+    },
+    {
       "id": "access.wet_room",
       "title": "A bathroom or WC where people sleep",
       "category": "services",
@@ -178,6 +202,9 @@
     { "at": "rules.json:rules.windowed_types", "unit": "room types", "means": "room types checked for daylight", "used_by": ["checks", "design intent"] },
     { "at": "rules.json:rules.bedroom_types", "unit": "room types", "means": "room types reached privately", "used_by": ["checks"] },
     { "at": "rules.json:rules.wet_types", "unit": "room types", "means": "room types that count as a bathroom or WC", "used_by": ["checks"] },
+    { "at": "rules.json:rules.through_hosts", "unit": "room types", "means": "for each room type, the room types it may be entered through when no hall, stair or entrance leads to it", "used_by": ["checks"] },
+    { "at": "layout.json:settings.min_arm_width", "unit": "mm", "means": "the narrowest an arm of an L-shaped room may be where a corner is left out; a partition nearer the corner than this is moved to it", "used_by": ["layout"] },
+    { "at": "layout.json:door_at_end_types", "unit": "room types", "means": "room types whose door the layout puts near an end of its wall, leaving the rest of the wall free, unless the brief says where", "used_by": ["layout"] },
     { "at": "structure.json:concrete.E_MPa", "unit": "MPa", "means": "elastic modulus of the slab concrete", "used_by": ["slab check"], "reference": "EN 1992-1-1 Table 3.1 (as the file cites)" },
     { "at": "structure.json:concrete.nu", "unit": "ratio", "means": "Poisson's ratio of the slab concrete", "used_by": ["slab check"], "reference": "EN 1992-1-1 3.1.3(4) (as the file cites)" },
     { "at": "structure.json:concrete.density_kN_m3", "unit": "kN/m3", "means": "weight of reinforced concrete", "used_by": ["slab check", "load path"], "reference": "EN 1991-1-1 Table A.1 (as the file cites)" },

@@ -151,7 +151,9 @@ def compose(
         "shrinkage or reinforcement, and no opening over a stair: real long-term deflection is larger. "
         "Loads are characteristic, all at factor one (EN 1990). "
         + (
-            "The layout is rectangular and every room opens off the corridor (OD-79)."
+            "Rooms open off the corridor or, where the brief says, through another room; a footprint is a "
+            "rectangle with at most two corners left out (OD-79, OD-93). An L-shaped room's slab panel is "
+            "checked as the rectangle round it, which overstates its span."
             if plan.get("brief_uri")
             else "The plan was read from a drawing (OD-82): heights are not on a plan and come from the "
             "pack, rooms that share an open space are split between their names so their areas are "

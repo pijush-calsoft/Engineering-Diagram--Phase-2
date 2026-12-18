@@ -30,6 +30,7 @@ from edp_contracts.artifacts.building_graph import BuildingGraph
 from edp_contracts.artifacts.floor_plan import FloorPlan, Point, Room, Wall
 from edp_floorplan.geometry import axis, extent
 from edp_floorplan.pack import PackError, PackJson
+from edp_floorplan.plangeom import largest_rectangle, point_in_polygon, polygon_area, rectangles
 
 OUTSIDE = "outside"
 TOL = 50.0  # mm: how far off a face a wall may sit and still count as on it
@@ -95,8 +96,18 @@ def _bbox(room: Room) -> tuple[float, float, float, float]:
 
 
 def _centre(room: Room) -> Point:
-    x0, y0, x1, y1 = _bbox(room)
+    """A point in the room: the middle of the largest rectangle inside it (a rectangle's own middle)."""
+    x0, y0, x1, y1 = largest_rectangle(room.polygon) if len(room.polygon) > 4 else _bbox(room)
     return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def _inside_edge(room: Room, p0: Point, p1: Point) -> bool:
+    """Whether an edge of one of a room's rectangles runs inside the room (between two of its rectangles)."""
+    mx, my = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
+    nx, ny = (0.0, 1.0) if p0[1] == p1[1] else (1.0, 0.0)
+    return point_in_polygon((mx + nx, my + ny), room.polygon, False) and point_in_polygon(
+        (mx - nx, my - ny), room.polygon, False
+    )
 
 
 def _unit(p0: Point, p1: Point) -> tuple[Point, float]:
@@ -228,8 +239,7 @@ class _Flows:
         for r in self.plan.rooms:
             if r.level != level:
                 continue
-            x0, y0, x1, y1 = _bbox(r)
-            area = (x1 - x0) * (y1 - y0) / 1e6
+            area = polygon_area(r.polygon) / 1e6
             if r.id in stairs_up:
                 self.panels.append(
                     PanelLoad(
@@ -243,8 +253,11 @@ class _Flows:
                     )
                 )
                 continue
-            dx, dy = x1 - x0, y1 - y0
-            short, long_ = min(dx, dy), max(dx, dy)
+            # A rectangular room is one panel; an L-shaped one (stage D10) is spanned as its rectangles, and
+            # the share of an edge inside the room (between two of them) goes to that rectangle's other edges.
+            pieces = rectangles(r.polygon) or [_bbox(r)]
+            bx0, by0, bx1, by1 = largest_rectangle(r.polygon) if len(pieces) > 1 else pieces[0]
+            short, long_ = min(bx1 - bx0, by1 - by0), max(bx1 - bx0, by1 - by0)
             one_way = short > 0 and long_ / short >= self.s.one_way_ratio
             total = q * area
             self.panels.append(
@@ -259,41 +272,64 @@ class _Flows:
                 )
             )
             self.st.own[slab.id] = self.st.own.get(slab.id, 0.0) + total
-            # edges: (p0, p1, length); along x for the south and north edges
-            edges = [
-                ((x0, y0), (x1, y0), dx),
-                ((x0, y1), (x1, y1), dx),
-                ((x0, y0), (x0, y1), dy),
-                ((x1, y0), (x1, y1), dy),
+            for x0, y0, x1, y1 in pieces:
+                self.spread(r, slab.id, level, q, (x0, y0, x1, y1), len(pieces) > 1)
+
+    def spread(
+        self, r: Room, slab: str, level: int, q: float, piece: tuple[float, float, float, float], split: bool
+    ) -> None:
+        """One rectangle of a room's slab panel: its load to the walls along its edges (a beam where none)."""
+        x0, y0, x1, y1 = piece
+        dx, dy = x1 - x0, y1 - y0
+        area = dx * dy / 1e6
+        short, long_ = min(dx, dy), max(dx, dy)
+        one_way = short > 0 and long_ / short >= self.s.one_way_ratio
+        # edges: (p0, p1, length); along x for the south and north edges
+        edges = [
+            ((x0, y0), (x1, y0), dx),
+            ((x0, y1), (x1, y1), dx),
+            ((x0, y0), (x0, y1), dy),
+            ((x1, y0), (x1, y1), dy),
+        ]
+        shares = []
+        for _p0, _p1, n in edges:
+            if one_way:
+                share = area / 2 if n == long_ else 0.0
+            else:
+                tri = (short / 1000) ** 2 / 4
+                if dx == dy:
+                    share = area / 4
+                else:
+                    share = tri if n == short else (area - 2 * tri) / 2
+            shares.append(share)
+        if split:
+            inner = [_inside_edge(r, p0, p1) for p0, p1, _ in edges]
+            moved = sum(sh for sh, i in zip(shares, inner, strict=True) if i)
+            rest = sum(n for (_, _, n), i in zip(edges, inner, strict=True) if not i)
+            shares = [
+                0.0 if i else sh + moved * n / rest
+                for sh, i, (_, _, n) in zip(shares, inner, edges, strict=True)
             ]
-            for p0, p1, n in edges:
-                if one_way:
-                    share = area / 2 if n == long_ else 0.0
-                else:
-                    tri = (short / 1000) ** 2 / 4
-                    if dx == dy:
-                        share = area / 4
-                    else:
-                        share = tri if n == short else (area - 2 * tri) / 2
-                load = q * share
-                if load <= 0:
-                    continue
-                how = f"{'one' if one_way else 'two'}-way span over {r.name}"
-                on = [(w, _along(w, p0, p1, w.thickness / 2 + TOL)) for w in self.by_level.get(level, [])]
-                on = [(w, a) for w, a in on if a > 0]
-                cover = sum(a for _, a in on) / n if n else 0.0
-                if cover >= self.s.edge_wall_cover:
-                    for w, a in on:
-                        self.give(slab.id, w.id, load * a / sum(x for _, x in on), how)
-                else:
-                    b = self.beam(
-                        level,
-                        p0,
-                        p1,
-                        slab.id,
-                        f"the slab over {r.name} has no wall along this edge to rest on",
-                    )
-                    self.give(slab.id, b.id, load, how)
+        for (p0, p1, n), share in zip(edges, shares, strict=True):
+            load = q * share
+            if load <= 0:
+                continue
+            how = f"{'one' if one_way else 'two'}-way span over {r.name}"
+            on = [(w, _along(w, p0, p1, w.thickness / 2 + TOL)) for w in self.by_level.get(level, [])]
+            on = [(w, a) for w, a in on if a > 0]
+            cover = sum(a for _, a in on) / n if n else 0.0
+            if cover >= self.s.edge_wall_cover:
+                for w, a in on:
+                    self.give(slab, w.id, load * a / sum(x for _, x in on), how)
+            else:
+                b = self.beam(
+                    level,
+                    p0,
+                    p1,
+                    slab,
+                    f"the slab over {r.name} has no wall along this edge to rest on",
+                )
+                self.give(slab, b.id, load, how)
 
     # -- beams and columns ------------------------------------------------------------------------
 
@@ -386,8 +422,7 @@ class _Flows:
             q = self.s.slab_density * ground.thickness / 1000 + self.s.finishes + self.s.imposed_floor
             for r in self.plan.rooms:
                 if r.level == ground.level:
-                    x0, y0, x1, y1 = _bbox(r)
-                    area = (x1 - x0) * (y1 - y0) / 1e6
+                    area = polygon_area(r.polygon) / 1e6
                     self.panels.append(
                         PanelLoad(
                             slab=ground.id,

@@ -37,7 +37,7 @@ function lockKey(edit: string): string {
     edit.match(/^room:([^.]+@\d+)\./) ??
     edit.match(/^(?:add:[^:]+:|remove:)(.+@\d+)/);
   if (m) return `room:${m[1]}`;
-  if (edit.startsWith("footprint.")) return "footprint";
+  if (edit.startsWith("footprint.") || edit.startsWith("cut:")) return "footprint";
   return edit.split(":=")[0];
 }
 

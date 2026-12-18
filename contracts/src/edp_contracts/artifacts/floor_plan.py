@@ -24,9 +24,10 @@ from pydantic import BaseModel, Field
 
 from edp_contracts.block import SourceLocator
 
-SCHEMA_VERSION = (
-    "0.3.0"  # 0.2.0 (2026-12-03, additive): FloorPlan.open_links; 0.3.0 (2026-12-16, additive): Slab.holes
-)
+# 0.2.0 (2026-12-03, additive): FloorPlan.open_links; 0.3.0 (2026-12-16, additive): Slab.holes;
+# 0.4.0 (2026-12-18, additive, stage D10): PlanBrief.footprint_cuts, RoomSpec.through and door_at,
+# FloorPlan.outline.
+SCHEMA_VERSION = "0.4.0"
 
 RoomType = Literal[
     "living",
@@ -44,6 +45,7 @@ RoomType = Literal[
     "other",
 ]
 Side = Literal["north", "south", "east", "west", "any"]
+Corner = Literal["north-east", "north-west", "south-east", "south-west"]
 
 
 class RoomSpec(BaseModel):
@@ -54,6 +56,22 @@ class RoomSpec(BaseModel):
     width_m: float | None = Field(None, gt=0, description="Fixed clear width along the row, if asked for")
     depth_m: float | None = Field(None, gt=0, description="Fixed clear depth, if asked for")
     side: Side = Field("any", description="Outside wall the room must face, only if the person asked")
+    through: str | None = Field(
+        None,
+        description="Name of the room this one is entered through instead of the corridor, e.g. an en-suite "
+        "through its bedroom; only if the person asks",
+    )
+    door_at: Literal["any", "middle", "end"] = Field(
+        "any", description="Where the room's door goes along its wall: middle or near one end; only if asked"
+    )
+
+
+class FootprintCut(BaseModel):
+    """A corner of the footprint's rectangle left out of the building (stage D10): an L-shaped plan."""
+
+    corner: Corner
+    width_m: float = Field(gt=0, description="West to east size of the part left out, in metres")
+    depth_m: float = Field(gt=0, description="South to north size of the part left out, in metres")
 
 
 class PlanBrief(BaseModel):
@@ -63,6 +81,11 @@ class PlanBrief(BaseModel):
     footprint_depth_m: float = Field(gt=0, description="Outside depth, south to north, in metres")
     levels: int = Field(1, ge=1, le=4, description="Number of storeys")
     entrance_side: Side = Field("west", description="Outside wall with the entrance door")
+    footprint_cuts: list[FootprintCut] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Corners left out of the footprint rectangle (an L-shaped plan); only if the person asks",
+    )
     rooms: list[RoomSpec] = Field(min_length=1)
     assumptions: list[str] = Field(
         default_factory=list, description="Every value the person did not give, in plain words"
@@ -130,7 +153,10 @@ class FloorPlan(BaseModel):
     schema_version: str = SCHEMA_VERSION
     name: str
     units: Literal["mm"] = "mm"
-    footprint: tuple[float, float]  # outside width and depth, mm
+    footprint: tuple[float, float]  # outside width and depth, mm (of the outline's bounding rectangle)
+    # Schema 0.4.0 (additive): the outside outline, counter-clockwise, when the building is not the whole
+    # rectangle (an L-shaped plan); empty for a rectangle.
+    outline: list[Point] = []
     levels: list[Level]
     walls: list[Wall]
     openings: list[Opening]

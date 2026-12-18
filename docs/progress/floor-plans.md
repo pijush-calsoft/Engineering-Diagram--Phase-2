@@ -24,6 +24,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | D7 | Cooperative design: the engine, the model and the person propose; the engine validates, verifies and disposes of each; foresight over combinations; the person decides | **Built 2026-12-16** (OD-90); live model run still to come |
 | D8 | 3D spatial awareness: Pascal Editor's code vendored and used; stairs, openings, headroom and walking routes in 3D; Pascal's results and the platform's compared | **Built 2026-12-16** (OD-91); editing in 3D and IFC: D9 |
 | D9 | Editing in 3D, round trip: Pascal's editor in the console; each edit read back into the plan, disposed of by the D7 engine and, once accepted, run as a change; IFC out and in through Pascal's converter | **Built 2026-12-17** (OD-92) |
+| D10 | Freer layouts: corners left out (L-shaped plans and rooms), rooms entered through rooms, doors placed where their swings keep clear; Pascal's plan geometry and door keep-out ported | **Built 2026-12-18** (OD-93) |
 
 ## 1. Phase A (2026-12-02)
 
@@ -34,7 +35,7 @@ Neither the plan nor the deck describes floor plans, so the scope, schema and ph
 | Contract (additive): `floor_plan_brief`, `floor_plan`, schema 0.1.0 | `contracts/src/edp_contracts/artifacts/floor_plan.py`, `contracts/schemas/floor_plan*.schema.json` |
 | Layout (deterministic): one row or two rows and a corridor, doors, entrance, windows by ratio, stair lined up across storeys, opening overlap pass, reasons for an impossible brief | `blocks/floorplan/src/edp_floorplan/layout.py`, `geometry.py` |
 | Block `fp_design` 0.1.0: plan, DXF (layers, dimensions, entity handles), 3D mesh, quantities; review stop on assumptions or layout changes | `block.py`, `drawing.py`, `model3d.py`, `quantities.py` |
-| Design chat through the gateway: `PlanBrief` as structured output, edits from the current brief, one retry with the layout's reasons | `chat.py` (prompt `fp-design-chat-1`) |
+| Design chat through the gateway: `PlanBrief` as structured output, edits from the current brief, one retry with the layout's reasons | `chat.py` (prompt `fp-design-chat-1`; `-2` from D10) |
 | Illustrative layout settings | `domain_packs/residential/layout.json` (OD-80) |
 | Floor-plan pipeline in the console API: own orchestrator and checkpoints; `POST /api/designs/chat`, `GET /api/runs/{id}/design`, `/plan.dxf`; `/model` serves the plan mesh; `/api/blocks` names each block's pipeline; RunRecord holds an upload or a design turn | `orchestrator/src/edp_orchestrator/server.py` |
 | Console: "Design a floor plan", design chat, plan sheet with levels and door swings, 3D view, Plan tab (review, room schedule, totals, DXF download) | `console/src/components/DesignChat.tsx`, `FloorPlanView.tsx`, `PlanPanel.tsx`, `App.tsx`, `api.ts`, `types.ts`, `styles.css` |
@@ -451,12 +452,59 @@ A run's plan goes out as an IFC4 file written by Pascal's exporter from the run'
 - IFC files from other tools are read as far as Pascal's converter reads them; their room names must match the pack's words, or the rooms are flagged.
 - An edit the engine refers is decided by the person accepting it; there is no separate sign-off step.
 
+## 13. Stage D10: freer layouts (2026-12-18, OD-93)
+
+**Pascal's plan geometry, and the platform's layout decides where rooms go.** Until D10 every plan was a rectangle, every room opened off the corridor and every door sat in the middle of its wall (the starting limits of OD-79). D10 lifts the three.
+
+### What a brief can now say
+
+| Field | Meaning | D7 edit |
+|---|---|---|
+| `footprint_cuts` | Up to two corners left out: `corner` (north-east, north-west, south-east, south-west), `width_m`, `depth_m` | `cut:north-east:=4x2`, `cut:north-east:=none` |
+| `rooms[].through` | The room it is entered through (an en-suite through its bedroom), instead of the corridor | `room:En-suite@0.through:=Bedroom 1` |
+| `rooms[].door_at` | `middle` or `end` of its wall; `any` leaves it to the pack (`door_at_end_types`: bedroom, study near an end) | `room:Bedroom 2@0.door:=middle` |
+
+The plan gains `outline` (empty for a rectangle); `floor_plan` is 0.4.0. The design chat's prompt (`fp-design-chat-2`) uses the new fields only when the person describes them.
+
+### How the layout uses them
+
+- **Corners.** A corner takes floor from one row, so rows are balanced and the corridor placed counting it; the row beside the corner shares its floor by area, not length. A room the corner cuts into is L-shaped. A partition that would leave an arm narrower than `min_arm_width` (3 m) is put on the corner's face or an arm's width from it, and each free room (with any room entered through it) is tried at the corner's end; the order and positions that keep the rooms nearest their targets, and wide enough for their size, are kept. The room at the corridor's end where the entrance is gets the width for a door clear of the entrance's swing. Outside walls follow the outline; windows are placed again on the walls the corner changed. A corner too deep is refused with the deepest that fits (a 5 m corner on a 10 m deep house: "at most 4.40 m leaves the north rooms there 1.8 m deep").
+- **Rooms through rooms.** A room goes just east of its host in the host's row and its door is in the partition between them. Rule `access.through_room` checks that a room not reached from the corridor is entered through a type the pack allows (`rules.json` `through_hosts`: a bathroom or WC through a bedroom, living room or utility; not a WC through the kitchen).
+- **Doors.** Each door is placed at the first spot along its wall whose keep-out (Pascal's `doorKeepoutFromWall`: the leaf, its clear depth on the side it swings into, a walkway on the other) is clear of every door placed before it, the entrance first; `DOOR_ZONES_OVERLAP` when none is. Rule `door_clear_zone` checks every door and entrance of a plan, read or made, the same way.
+
+### Everywhere else
+
+| Part | Change |
+|---|---|
+| Geometry | `plangeom.py`: Pascal's `plan-geometry.ts` and `door-clearance.ts` ported (VENDOR.md); outlines from cells (the read step's walk), rectangles of an L, its widest rectangle, overlap areas, the corners of an outline |
+| Rules | Widths by the widest rectangle inside a room; `access.through_room`; `door_clear_zone` |
+| Load path and 3D | An L-shaped room's slab load spread over its rectangles; slabs drawn as their rectangles; the outline used for gross area and room sides |
+| Reading | DXF: the building's outline traced with the openings shut and kept when not a rectangle; L-shaped rooms traced without the walls' bands. Pascal scenes: the outline from the ground slab (IFC files are read through a scene, but an L-shaped IFC file has not been tested) |
+| Proposals (D7) | `cut:`, `.through:`, `.door:` edits; `footprint.shape` as a stated value; a 3D edit that changes the outline listed |
+| Console | The slab highlight follows the outline; the plan's totals say "L-shaped" |
+| Report | Limits text: rooms through rooms, corners left out, an L-shaped room's slab panel checked as its rectangle |
+
+### How it was verified
+
+| Check | Result |
+|---|---|
+| `uv run pytest blocks/floorplan/tests/test_fp_free_layout.py` | 17 passed: Pascal's geometry on an L; each of the four corners left out, one and two storeys, with every rule passing, rooms inside the outline and not overlapping, the outside walls round the outline and the slabs on it; the stair kept away from the corner; an L-shaped bedroom as wide as its wider arm; a corner too deep refused with a depth that then lays out; two corners in one place refused; an L-shaped plan out to DXF and back with the same outline, rooms and areas; checked and verified with no cross-check failing and no must-requirement unmet; an L-shaped room's slab load equal to its area; an en-suite entered through its bedroom passing `access.through_room`, a WC through the kitchen failing it; doors near an end for bedrooms, in the middle for a kitchen and when asked; two doors in one place failing `door_clear_zone`; the D7 edits read, applied and disposed of; out to Pascal's scene and back with the same outline |
+| `uv run pytest blocks/floorplan/tests contracts/tests` | All passed, D1 to D9 unchanged |
+
+### Limits
+
+- At most two corners, each a rectangle; no angled or curved walls.
+- Not yet tried in the console against a running server, nor with the live design chat (no model credit).
+- A room is entered through a room reached from the corridor, not through one entered through another.
+- An L-shaped room's slab panel is checked as the rectangle round it, which overstates its span; the bending of an L is not modelled.
+- Where a corner leaves a row very short, a room may come out larger than asked rather than too narrow; the layout flags any room below its target.
+
 ## Pending (all phases)
 
-- PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls, L-shaped rooms; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).
+- PDF and scanned plans through the vision model (needs model credit); walls at an angle, curved walls; dimension cross-checks; real floor-plan drawings (OD-7, OD-82).
 - Beams, walls, bending, shear and long-term deflection (OD-81); the rules and loads of a chosen code (OD-80).
 
 - A live design-chat run once the OpenAI account has credit; then a short rehearsal of create, change and accept.
 - Phase B checks and phase C reading (above).
-- Layout limits listed in OD-79: rectangular footprints only, every room off the corridor, centred doors (stair openings: built in D8).
+- Layout limits left after D10 (OD-93): at most two corners left out, no angled or curved walls, a room entered through another only one step from the corridor.
 - A console end-to-end (Playwright) test of the design chat.

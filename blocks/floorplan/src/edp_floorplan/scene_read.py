@@ -29,6 +29,7 @@ from edp_contracts.artifacts.floor_plan import (
     Slab,
     Wall,
 )
+from edp_floorplan.plangeom import ccw, polygon_area
 
 ROOM_TYPES = set(get_args(RoomType))
 EDGE_TOLERANCE_MM = 60.0  # how far a room's edge may lie from a wall face and still be bounded by it
@@ -421,11 +422,18 @@ def read_scene(
     ys = [p[1] for w in outer for p in (w.start, w.end)]
     t = max(w.thickness for w in outer)
     footprint = (round(max(xs) - min(xs) + t, 1), round(max(ys) - min(ys) + t, 1))
+    # An L-shaped plan (stage D10): the ground floor slab's outline, when it is not the footprint's rectangle.
+    ground = next((s for s in slabs if s.level == 0), None)
+    outline: list[Point] = []
+    if ground is not None and len(ground.polygon) > 4:
+        if polygon_area(ground.polygon) < footprint[0] * footprint[1] - 1e4:
+            outline = ccw([(round(p[0], 1), round(p[1], 1)) for p in ground.polygon])
     ids = {r.id for r in rooms}
     plan = FloorPlan(
         name=str(next((n.get("name") for n in nodes if n.get("type") == "building" and n.get("name")), None)
                  or (base.name if base else "Floor plan")),
-        footprint=footprint, levels=levels, walls=walls, openings=openings, rooms=rooms, slabs=slabs,
+        footprint=footprint, outline=outline, levels=levels, walls=walls, openings=openings, rooms=rooms,
+        slabs=slabs,
         brief_uri=base.brief_uri if base else None,
         open_links=[link for link in (base.open_links if base else []) if link[0] in ids and link[1] in ids],
     )  # fmt: skip

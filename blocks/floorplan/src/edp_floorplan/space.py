@@ -30,6 +30,7 @@ from edp_contracts.artifacts.spatial_model import (
 )
 from edp_floorplan import pascal
 from edp_floorplan.pack import LayoutPack, PackJson
+from edp_floorplan.plangeom import overlap_area
 
 ENGINE = f"pascal-core {pascal.PASCAL_CORE} @d1b6ab78"
 HEIGHT_TOLERANCE_MM = 1.0
@@ -49,9 +50,8 @@ def _bbox(r: Room) -> tuple[float, float, float, float]:
 
 
 def _overlap_m2(a: Room, b: Room) -> float:
-    ax0, ay0, ax1, ay1 = _bbox(a)
-    bx0, by0, bx1, by1 = _bbox(b)
-    return max(0.0, min(ax1, bx1) - max(ax0, bx0)) * max(0.0, min(ay1, by1) - max(ay0, by0)) / 1e6
+    """The floor two rooms share in plan, by their outlines (an L-shaped room shares only what it covers)."""
+    return overlap_area(a.polygon, b.polygon) / 1e6
 
 
 # --- ours ----------------------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ def our_spaces(plan: FloorPlan) -> list[Space]:
 
 
 def our_stacks(plan: FloorPlan, kinds: dict[str, dict[str, Any]], min_overlap_m2: float) -> list[Stack]:
-    """Rooms over rooms on the level under them, by their plan rectangles."""
+    """Rooms over rooms on the level under them, by their plan outlines."""
     out = []
     for up in plan.rooms:
         for low in plan.rooms:

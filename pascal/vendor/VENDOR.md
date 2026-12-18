@@ -70,6 +70,16 @@ Every change is listed here, file by file, with the reason, so an upgrade can ap
 | `editor/src/lib/utils.ts` | `BASE_URL` is the page's own origin in a browser; the last fallback is `http://localhost:3000` (was `https://editor.pascal.app`) (D9) | No hosted service |
 | `editor/src/lib/print-shell-compiler-manifold-core.ts` | No jsDelivr fallback for `manifold-3d` (the constant removed); a host passes its own URL (D9) | No third-party CDN |
 
+## Ported to Python (D10)
+
+Two of Pascal's geometry files are not run but rewritten in Python, with their logic and constants kept, in
+`blocks/floorplan/src/edp_floorplan/plangeom.py` (OD-93). An upgrade should compare them again.
+
+| Their file | Ported as | Change |
+|---|---|---|
+| `core/src/lib/plan-geometry.ts` | `polygon_area`, `polygon_bounds`, `distance_to_segment`, `point_on_segment`, `point_in_polygon`, `polygon_contains_polygon` | Plan coordinates in mm (theirs are metres on x and z) |
+| `core/src/lib/door-clearance.ts` | `door_keepout` (their `doorKeepoutFromWall`), `aabbs_overlap` | Constants scaled to mm (clear depth 650, side pad 50, walkway 350); the swing side given by the caller (the room a door opens into) instead of read from the node |
+
 ## Upgrading
 
 Copy the same paths from the new commit over `core/`, `viewer/`, `nodes/`, `editor/` and `ifc-converter/`,
