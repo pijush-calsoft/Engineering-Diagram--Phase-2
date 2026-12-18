@@ -29,6 +29,18 @@
     "windowed_types": ["living", "dining", "kitchen", "bedroom", "study"],
     "min_clear_height_mm": 2400,
     "bedroom_types": ["bedroom"],
-    "wet_types": ["bathroom", "wc"]
+    "wet_types": ["bathroom", "wc"],
+    "through_hosts": {
+      "bedroom": ["living", "dining"],
+      "study": ["living", "dining", "bedroom"],
+      "bathroom": ["bedroom", "living", "utility"],
+      "wc": ["bedroom", "living", "utility"],
+      "kitchen": ["living", "dining"],
+      "dining": ["living", "kitchen"],
+      "living": ["kitchen", "dining"],
+      "utility": ["kitchen", "garage"],
+      "storage": ["bedroom", "kitchen", "living", "utility", "garage"],
+      "garage": ["utility", "kitchen"]
+    }
   }
 }

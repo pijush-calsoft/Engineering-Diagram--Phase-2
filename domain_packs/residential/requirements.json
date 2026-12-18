@@ -19,9 +19,12 @@
       "id": "FP-2",
       "kind": "design",
       "level": "must",
-      "statement": "Every door and the entrance are wide enough to pass",
-      "evidence": [{ "rules": ["min_door_width_mm", "min_entrance_width_mm"] }],
-      "tests": ["blocks/floorplan/tests/test_fp_checks.py::test_small_rooms_narrow_doors_and_a_bedroom_through_a_bedroom_fail"]
+      "statement": "Every door and the entrance are wide enough to pass, and every door opens clear of the others",
+      "evidence": [{ "rules": ["min_door_width_mm", "min_entrance_width_mm", "door_clear_zone"] }],
+      "tests": [
+        "blocks/floorplan/tests/test_fp_checks.py::test_small_rooms_narrow_doors_and_a_bedroom_through_a_bedroom_fail",
+        "blocks/floorplan/tests/test_fp_free_layout.py::test_doors_are_placed_where_their_swings_keep_clear"
+      ]
     },
     {
       "id": "FP-3",
@@ -43,15 +46,16 @@
       "id": "FP-5",
       "kind": "design",
       "level": "must",
-      "statement": "Every room can be reached from the entrance, and bedrooms without passing through another bedroom",
+      "statement": "Every room can be reached from the entrance, bedrooms without passing through another bedroom, and a room entered through another through one that suits it",
       "evidence": [
-        { "rules": ["access.reachable", "access.bedroom_private"] },
+        { "rules": ["access.reachable", "access.bedroom_private", "access.through_room"] },
         { "flow_issues_absent": ["ROOM_UNREACHABLE"] }
       ],
       "tests": [
         "blocks/floorplan/tests/test_fp_checks.py::test_a_room_with_no_door_is_unreachable",
         "blocks/floorplan/tests/test_fp_flows.py::test_every_room_has_a_route_from_the_entrance_through_doors_and_stairs",
-        "blocks/floorplan/tests/test_fp_flows.py::test_routes_avoid_private_rooms_and_say_when_they_cannot"
+        "blocks/floorplan/tests/test_fp_flows.py::test_routes_avoid_private_rooms_and_say_when_they_cannot",
+        "blocks/floorplan/tests/test_fp_free_layout.py::test_an_en_suite_is_entered_through_its_bedroom"
       ]
     },
     {

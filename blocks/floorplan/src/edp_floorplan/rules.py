@@ -5,12 +5,18 @@ code has been chosen. Each rule gives one result per element it applies to, with
 and the sources of both (the element's locators and the rule's row in the pack).
 
 - ``min_area_m2.<type>``: a room's net area.
-- ``min_width_m.<type>``: a room's smaller clear dimension.
+- ``min_width_m.<type>``: a room's clear width: the shorter side of the widest rectangle that fits inside its
+  outline (a rectangular room's own; an L-shaped room is as wide as its wider arm, stage D10).
 - ``min_door_width_mm`` / ``min_entrance_width_mm``: each door's clear width.
+- ``door_clear_zone``: each door's clear zone (Pascal Editor's door keep-out: the leaf's sweep on the side it
+  opens into, a walkway on the other) keeps clear of every other door's and the entrance's (stage D10).
 - ``min_window_to_floor``: glazing area over floor area, for room types that need daylight.
 - ``min_clear_height_mm``: storey height less the slab above, per level.
 - ``access.reachable``: every room can be reached from the entrance through doors (and stairs).
 - ``access.bedroom_private``: every bedroom can be reached without passing through another bedroom.
+- ``access.through_room``: a room that can only be entered through another room is entered through a room
+  type the pack allows for it (``through_hosts``: an en-suite through a bedroom, not a WC through a kitchen;
+  stage D10).
 - ``access.wet_room``: every level with a bedroom has a bathroom or WC.
 - ``access.stair``: every level has a stair when there is more than one level.
 """
@@ -21,13 +27,13 @@ from edp_contracts import SourceLocator
 from edp_contracts.artifacts.domain_knowledge import DomainKnowledge
 from edp_contracts.artifacts.floor_plan import FloorPlan, PlanChecks, Room, RuleResult
 from edp_floorplan.pack import PackError, PackJson
+from edp_floorplan.plangeom import aabbs_overlap, clear_dims, door_keepout, point_in_polygon
 from edp_floorplan.quantities import quantities
 
 
 def _dims(room: Room) -> tuple[float, float]:
-    xs = [p[0] for p in room.polygon]
-    ys = [p[1] for p in room.polygon]
-    return max(xs) - min(xs), max(ys) - min(ys)
+    """The sides of the widest rectangle inside the room's outline (mm)."""
+    return clear_dims(room.polygon)
 
 
 def _num(rules: dict, key: str) -> float:
@@ -76,6 +82,7 @@ class _Checker:
     def run(self) -> list[RuleResult]:
         self.sizes()
         self.doors()
+        self.zones()
         self.daylight()
         self.heights()
         self.access()
@@ -138,6 +145,47 @@ class _Checker:
                 o.width,
                 limit,
                 "mm",
+            )
+
+    def zones(self) -> None:
+        plan = self.plan
+        walls = {w.id: w for w in plan.walls}
+        rooms = {r.id: r for r in plan.rooms}
+        boxes = {}
+        for o in plan.openings:
+            if o.kind == "window" or o.wall not in walls:
+                continue
+            w = walls[o.wall]
+            k = door_keepout(o.id, w.id, w.start, w.end, o.offset, o.width, "", clear_depth=o.width)
+            room = rooms.get(o.connects[0]) if o.connects else None
+            if k is not None and room is not None:
+                reach = w.thickness / 2 + 50
+                probe = (k.centre[0] + k.normal[0] * reach, k.centre[1] + k.normal[1] * reach)
+                swing = "inward" if point_in_polygon(probe, room.polygon, False) else "outward"
+                k = door_keepout(o.id, w.id, w.start, w.end, o.offset, o.width, swing, clear_depth=o.width)
+            if k is not None:
+                boxes[o.id] = (o, k.box)
+        for oid, (o, box) in boxes.items():
+            if o.kind != "door":
+                continue
+            clash = sorted(
+                other
+                for other, (p, b) in boxes.items()
+                if other != oid and p.level == o.level and aabbs_overlap(box, b)
+            )
+            ok = not clash
+            self.add(
+                "door_clear_zone",
+                o.id,
+                "door opens clear of other doors",
+                ok,
+                f"Door {o.id} "
+                + (
+                    "opens clear of every other door"
+                    if ok
+                    else f"swings into the clear zone of {', '.join(clash)}"
+                ),
+                o.sources,
             )
 
     def daylight(self) -> None:
@@ -244,6 +292,30 @@ class _Checker:
                 "bedroom not reached through another bedroom",
                 ok,
                 f"{r.name} {'is' if ok else 'is not'} reached without passing through another bedroom",
+                r.sources,
+            )
+        # A room the hall, stair or entrance does not lead to is entered through another room.
+        hosts = self.rules.get("through_hosts") or {}
+        # The room the entrance opens into leads on like a hall.
+        direct = reach({rid for rid, r in rooms.items() if r.type in ("hall", "stair")} | start)
+        for r in plan.rooms:
+            if r.id in direct or r.type not in hosts:
+                continue
+            allowed = set(hosts[r.type])
+            beside = sorted((rooms[n] for n in links[r.id] if n in rooms), key=lambda x: x.id)
+            ok = any(n.type in allowed for n in beside)
+            names = ", ".join(n.name for n in beside) or "no room"
+            self.add(
+                "access.through_room",
+                r.id,
+                "entered through a room that suits it",
+                ok,
+                f"{r.name} is entered through {names}; "
+                + (
+                    "that suits it"
+                    if ok
+                    else f"a {r.type} may be entered through {', '.join(sorted(allowed)) or 'no other room'}"
+                ),
                 r.sources,
             )
         for lv in plan.levels:

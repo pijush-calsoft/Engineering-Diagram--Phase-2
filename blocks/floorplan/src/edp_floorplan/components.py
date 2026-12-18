@@ -12,6 +12,7 @@ from collections import defaultdict
 from edp_contracts.artifacts.building_graph import BuildingGraph, Component, GraphIssue, Link
 from edp_contracts.artifacts.floor_plan import FloorPlan, Point, Room, Wall
 from edp_floorplan.geometry import axis, extent, openings_by_wall, solid_runs
+from edp_floorplan.plangeom import plan_outline, polygon_area
 
 OUTSIDE = "outside"
 BUILDING = "building"
@@ -151,7 +152,9 @@ class _Builder:
                 attributes={
                     "footprint_mm": list(plan.footprint),
                     "levels": len(plan.levels),
-                    "gross_area_m2": round(plan.footprint[0] * plan.footprint[1] * len(plan.levels) / 1e6, 2),
+                    "gross_area_m2": round(
+                        polygon_area(plan_outline(plan.footprint, plan.outline)) * len(plan.levels) / 1e6, 2
+                    ),
                 },
                 sources=all_sources,
             )

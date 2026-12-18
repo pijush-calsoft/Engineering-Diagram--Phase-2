@@ -41,9 +41,10 @@ from edp_contracts.artifacts.design_proposals import (
     Proposal,
     ProposalSource,
 )
-from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, Point, RoomSpec
+from edp_contracts.artifacts.floor_plan import FloorPlan, FootprintCut, PlanBrief, Point, RoomSpec
 from edp_floorplan.layout import LayoutError, layout
 from edp_floorplan.pack import PACK, LayoutPack, PackError, load_json, load_layout
+from edp_floorplan.plangeom import corner_cuts, plan_outline, polygon_area
 from edp_floorplan.verify import Run, analyse, verify
 
 SIDES = ("north", "south", "east", "west")
@@ -107,12 +108,17 @@ class EditError(ValueError):
 # --- edits --------------------------------------------------------------------------------------------
 
 _ROOM = re.compile(
-    r"^room:(?P<name>.+)@(?P<level>\d+)\.(?P<field>area|width|depth|side|level):=(?P<value>.+)$"
+    r"^room:(?P<name>.+)@(?P<level>\d+)\.(?P<field>area|width|depth|side|level|through|door):=(?P<value>.+)$"
 )
 _ADD = re.compile(r"^add:(?P<type>[a-z]+):(?P<name>.+)@(?P<level>\d+):(?P<area>\d+(\.\d+)?)$")
 _REMOVE = re.compile(r"^remove:(?P<name>.+)@(?P<level>\d+)$")
 _FOOT = re.compile(r"^footprint\.(?P<axis>width|depth):(?P<op>[+-]|=)(?P<value>\d+(\.\d+)?)$")
 _SET = re.compile(r"^(?P<what>levels|entrance):=(?P<value>.+)$")
+# Stage D10: a corner of the footprint left out (width x depth, metres), or put back.
+_CUT = re.compile(
+    r"^cut:(?P<corner>north-east|north-west|south-east|south-west):="
+    r"(?:(?P<w>\d+(\.\d+)?)x(?P<d>\d+(\.\d+)?)|(?P<none>none))$"
+)
 
 
 def room_key(name: str, level: int) -> str:
@@ -138,6 +144,8 @@ def _num(value: str, what: str) -> float:
 
 def touches(edit: str) -> set[str]:
     """The brief keys an edit changes (for the person's fixed values)."""
+    if m := _CUT.match(edit):
+        return {"footprint", "footprint.shape"}
     if m := _FOOT.match(edit):
         return {"footprint", f"footprint.{m['axis']}"}
     if m := _SET.match(edit):
@@ -161,6 +169,8 @@ def stated_keys(brief: PlanBrief) -> set[str]:
     keys: set[str] = set()
     if "footprint" not in text:
         keys |= {"footprint.width", "footprint.depth"}
+        if brief.footprint_cuts:
+            keys.add("footprint.shape")
     if not re.search(r"\blevels?\b|\bstorey|\bstories|\bfloors\b", text):
         keys.add("levels")
     if "entrance" not in text:
@@ -179,13 +189,27 @@ def stated_keys(brief: PlanBrief) -> set[str]:
                 keys.add(f"{k}.{f}")
         if r.side != "any":
             keys.add(f"{k}.side")
+        if r.through:
+            keys.add(f"{k}.through")
+        if r.door_at != "any":
+            keys.add(f"{k}.door")
     return keys
 
 
 def apply_edit(brief: PlanBrief, edit: str) -> PlanBrief:
     """The brief after one edit; ``EditError`` when the edit cannot be read or names nothing in the brief."""
     b = brief.model_copy(deep=True)
-    if m := _FOOT.match(edit):
+    if m := _CUT.match(edit):
+        cuts = [c for c in b.footprint_cuts if c.corner != m["corner"]]
+        if not m["none"]:
+            w, d = _num(m["w"], "the width left out"), _num(m["d"], "the depth left out")
+            if w >= b.footprint_width_m or d >= b.footprint_depth_m:
+                raise EditError(f"the {m['corner']} corner left out would be as large as the footprint")
+            cuts.append(FootprintCut(corner=m["corner"], width_m=w, depth_m=d))  # type: ignore[arg-type]
+        if len(cuts) > 2:
+            raise EditError("at most two corners can be left out")
+        b.footprint_cuts = sorted(cuts, key=lambda c: c.corner)
+    elif m := _FOOT.match(edit):
         attr = f"footprint_{m['axis']}_m"
         v = float(m["value"])
         new = {"+": getattr(b, attr) + v, "-": getattr(b, attr) - v, "=": v}[m["op"]]
@@ -209,6 +233,18 @@ def apply_edit(brief: PlanBrief, edit: str) -> PlanBrief:
             if val not in (*SIDES, "any"):
                 raise EditError(f"a side must be one of {', '.join(SIDES)} or any")
             r.side = val  # type: ignore[assignment]
+        elif f == "through":
+            if val == "none":
+                r.through = None
+            else:
+                host = next((x for x in b.rooms if x.name == val and x.level == r.level), None)
+                if host is None or host is r:
+                    raise EditError(f"no other room {val} on level {r.level} to enter {r.name} through")
+                r.through = val
+        elif f == "door":
+            if val not in ("middle", "end", "any"):
+                raise EditError("a door is at the middle, an end, or any")
+            r.door_at = val  # type: ignore[assignment]
         elif f == "level":
             lv = int(_num(val, "level")) if val != "0" else 0
             if lv >= b.levels:
@@ -240,6 +276,10 @@ def apply_edit(brief: PlanBrief, edit: str) -> PlanBrief:
 
 def describe(edit: str) -> str:
     """An edit in plain words."""
+    if m := _CUT.match(edit):
+        if m["none"]:
+            return f"the {m['corner']} corner of the footprint built on"
+        return f"the {m['corner']} corner left out, {m['w']} x {m['d']} m"
     if m := _FOOT.match(edit):
         v = m["value"]
         return {
@@ -257,6 +297,8 @@ def describe(edit: str) -> str:
             "depth": f"{where}: depth {v} m",
             "side": f"{where}: on the {v} side" if v != "any" else f"{where}: any side",
             "level": f"{where}: move to level {v}",
+            "through": f"{where}: entered through {v}" if v != "none" else f"{where}: entered from the hall",
+            "door": f"{where}: door at the {v}" if v != "any" else f"{where}: door where the layout puts it",
         }[f]
     if m := _ADD.match(edit):
         return f"add {m['name']} ({m['type']}, {m['area']} m²) on level {m['level']}"
@@ -276,6 +318,12 @@ def diff(before: PlanBrief, after: PlanBrief) -> list[str]:
         out.append(f"levels:={after.levels}")
     if before.entrance_side != after.entrance_side:
         out.append(f"entrance:={after.entrance_side}")
+    cuts_a = {c.corner: (c.width_m, c.depth_m) for c in before.footprint_cuts}
+    cuts_b = {c.corner: (c.width_m, c.depth_m) for c in after.footprint_cuts}
+    for corner in sorted(set(cuts_a) | set(cuts_b)):
+        if cuts_a.get(corner) != cuts_b.get(corner):
+            wd = cuts_b.get(corner)
+            out.append(f"cut:{corner}:=" + (f"{wd[0]:g}x{wd[1]:g}" if wd else "none"))
     old = {(r.name, r.level): r for r in before.rooms}
     new = {(r.name, r.level): r for r in after.rooms}
     for k in sorted(set(old) - set(new)):
@@ -288,8 +336,16 @@ def diff(before: PlanBrief, after: PlanBrief) -> list[str]:
                 out.append(f"room:{r.name}@{r.level}.{f}:={getattr(r, f'{f}_m'):g}")
         if r.side != "any":
             out.append(f"room:{r.name}@{r.level}.side:={r.side}")
+        if r.through:
+            out.append(f"room:{r.name}@{r.level}.through:={r.through}")
+        if r.door_at != "any":
+            out.append(f"room:{r.name}@{r.level}.door:={r.door_at}")
     for k in sorted(set(old) & set(new)):
         a, b = old[k], new[k]
+        if a.through != b.through:
+            out.append(f"room:{k[0]}@{k[1]}.through:={b.through or 'none'}")
+        if a.door_at != b.door_at:
+            out.append(f"room:{k[0]}@{k[1]}.door:={b.door_at}")
         for f, attr in (("area", "area_m2"), ("width", "width_m"), ("depth", "depth_m"), ("side", "side")):
             if getattr(a, attr) != getattr(b, attr) and getattr(b, attr) is not None:
                 v = getattr(b, attr)
@@ -357,6 +413,10 @@ def plan_brief(plan: FloorPlan) -> PlanBrief:
         footprint_depth_m=plan.footprint[1] / 1000,
         levels=max(1, min(4, len(plan.levels))),
         entrance_side=side if side != "any" else "west",
+        footprint_cuts=[
+            FootprintCut(corner=c, width_m=cw / 1000, depth_m=cd / 1000)  # type: ignore[arg-type]
+            for c, cw, cd in corner_cuts(plan.footprint, plan.outline)
+        ],
         rooms=rooms,
     )
 
@@ -417,7 +477,7 @@ def measure(
         "should_not_met": sum(1 for r in v.requirements if r.level == "should" and r.verdict == "not_met"),
         "private_passes": sum(1 for r in run.flows.routes if r.through_private),
         "slab_margin_min": round(min((p.margin for p in run.slabs.panels), default=0.0), 2) or None,
-        "gross_m2": round(plan.footprint[0] * plan.footprint[1] / 1e6 * len(levels), 2),
+        "gross_m2": round(polygon_area(plan_outline(plan.footprint, plan.outline)) / 1e6 * len(levels), 2),
         "build_days": round(run.sequence.total_days, 2),
         "beams_columns": sum(1 for m in run.flows.members if m.kind in ("beam", "column")),
         "foundation_kN": round(run.flows.balance.foundations_kN, 1),
@@ -1146,6 +1206,13 @@ def scene_changes(before: FloorPlan, after: FloorPlan) -> list[tuple[str, str, s
         if abs(after.footprint[i] - before.footprint[i]) > 10:
             out.append((f"scene:footprint.{axis}", f"footprint {axis} {before.footprint[i] / 1000:g} to "
                         f"{after.footprint[i] / 1000:g} m", {"footprint", f"footprint.{axis}"}))  # fmt: skip
+    shape_a = corner_cuts(before.footprint, before.outline)
+    shape_b = corner_cuts(after.footprint, after.outline)
+    area_a = polygon_area(plan_outline(before.footprint, before.outline))
+    area_b = polygon_area(plan_outline(after.footprint, after.outline))
+    if shape_a != shape_b or abs(area_a - area_b) > 1e4:
+        out.append(("scene:footprint.shape", f"outline {area_a / 1e6:.1f} to {area_b / 1e6:.1f} m² "
+                    f"({len(shape_b)} corner(s) left out)", {"footprint", "footprint.shape"}))  # fmt: skip
     if len(after.levels) != len(before.levels):
         out.append(("scene:levels", f"{len(before.levels)} to {len(after.levels)} storeys", {"levels"}))
     for lb, la in zip(before.levels, after.levels, strict=False):

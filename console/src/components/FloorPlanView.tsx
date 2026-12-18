@@ -279,13 +279,13 @@ export function FloorPlanView({ plan, selected, onSelect, graph, flows, sequence
               if (w) return [band(w, o.offset - o.width / 2, o.offset + o.width / 2, text / 5)];
             }
             if (c?.kind === "slab" && mark === "strong") {
+              const outline: Point[] = plan.outline?.length
+                ? plan.outline
+                : [[0, 0], [W, 0], [W, D], [0, D]];
               return [
-                <rect
+                <polygon
                   key={`${id}-slab`}
-                  x={0}
-                  y={0}
-                  width={W}
-                  height={D}
+                  points={outline.map(P).join(" ")}
                   fill="none"
                   stroke="var(--trace)"
                   strokeWidth={text / 4}

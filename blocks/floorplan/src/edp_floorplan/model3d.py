@@ -8,6 +8,7 @@ out the roof slab so the rooms can be seen from above.
 from edp_b1_parser.mesh import Mesh
 from edp_contracts.artifacts.floor_plan import FloorPlan
 from edp_floorplan.geometry import Axis, axis, extent, openings_by_wall
+from edp_floorplan.plangeom import rectangles
 
 # Box faces as quads over the corner order below (0-3 bottom, 4-7 top).
 _QUADS = ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
@@ -63,8 +64,6 @@ def plan_mesh(plan: FloorPlan) -> Mesh:
     for s in plan.slabs:
         if s.level == top:
             continue  # the roof stays in the plan but is left off the view, so the rooms can be seen
-        xs = [p[0] for p in s.polygon]
-        ys = [p[1] for p in s.polygon]
-        corners = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
-        b.box(corners, s.top - s.thickness, s.top)
+        for x0, y0, x1, y1 in rectangles(s.polygon):  # an L-shaped slab as its rectangles
+            b.box([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], s.top - s.thickness, s.top)
     return b.mesh()

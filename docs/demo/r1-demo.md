@@ -67,6 +67,7 @@ Floor plans are not in the deck (OD-79). Show them as a second domain pack on th
 7. With a model key and credit, **Design a floor plan** creates a plan from a brief and edits it by chat, each change a new run. Without one, do not show it.
 8. On a designed plan, the Design chat tab lists **Proposals** (OD-90): the engine's own, the model's and your own, each laid out and checked on the whole design and approved, referred or rejected by a published policy. Show a footprint reduction approved, an entrance move referred because it changes what was asked for at the start, and a path two edits deep; take it and accept: a new run starts as a change and is checked like any other.
 9. On a run that reached the 3D step, **Edit in 3D** (OD-92) opens Pascal's editor on the plan. On its 2D plan select a door, widen it in the inspector and **Check the edit**: the engine approves it, with what it gains. Accept: a new run reads the edited scene and checks it like any plan. **Download IFC** gives the plan as an IFC4 file another building tool can open.
+10. In **Proposals**, type your own edit `cut:north-east:=4x2` (OD-93): the engine lays out the house with that corner left out and says what it gains and costs. Accept it: the plan is L-shaped, the rooms by the corner share its floor, and every door opens clear of the others. `room:<name>@0.through:=<bedroom>` enters a room through another.
 
 ## 3. Questions to expect
 

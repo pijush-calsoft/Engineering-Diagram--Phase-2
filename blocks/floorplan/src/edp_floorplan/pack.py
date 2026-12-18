@@ -61,6 +61,9 @@ class LayoutPack:
     default_area_m2: dict[str, float]
     windowed_types: frozenset[str]
     small_window_types: frozenset[str]
+    # Stage D10 (OD-93): room types whose door goes near an end of its wall, leaving the rest of the wall free
+    # (for a bed or a desk), unless the brief says where.
+    door_at_end_types: frozenset[str] = frozenset()
 
     def __getitem__(self, name: str) -> float:
         return self.settings[name]
@@ -131,4 +134,5 @@ def load_layout(pack: str = PACK) -> LayoutPack:
         default_area_m2={k: float(v) for k, v in (data.get("default_area_m2") or {}).items()},
         windowed_types=frozenset(data.get("windowed_types") or []),
         small_window_types=frozenset(data.get("small_window_types") or []),
+        door_at_end_types=frozenset(data.get("door_at_end_types") or []),
     )

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from edp_contracts.artifacts.floor_plan import PlanBrief
 from edp_gateway import CompletionRequest, DataClass, Gateway
 
-PROMPT_VERSION = "fp-design-chat-1"
+PROMPT_VERSION = "fp-design-chat-2"  # 2: corners left out, rooms through rooms, doors (D10)
 SERVICE = "fp_design_chat"
 
 INSTRUCTIONS = """You help a person design a residential floor plan. You never draw: you write a design \
@@ -39,6 +39,11 @@ program adds its own corridor when one is needed.
 - Set width_m or depth_m only when the person gives that room's size. Set area_m2 when the person gives it, \
 or a typical value for the room when they do not.
 - If the person gives no footprint, choose one that fits the rooms with room for walls and a corridor.
+- For an L-shaped house, leave a corner out with footprint_cuts: the corner (north-east, north-west, \
+south-east, south-west) and its width_m and depth_m, only when the person describes the shape.
+- Set through to another room's name only when the person says a room is entered through it (an en-suite \
+through its bedroom); otherwise every room opens off the corridor.
+- Set door_at (middle, end) only when the person says where a room's door goes.
 
 Every value the person did not give is an assumption: list each one in plain words in assumptions, e.g. \
 "footprint 12 x 9 m chosen to fit the rooms" or "bedroom 2 area 10 m2 (typical)".

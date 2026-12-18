@@ -1,5 +1,39 @@
 {
   "$defs": {
+    "FootprintCut": {
+      "description": "A corner of the footprint's rectangle left out of the building (stage D10): an L-shaped plan.",
+      "properties": {
+        "corner": {
+          "enum": [
+            "north-east",
+            "north-west",
+            "south-east",
+            "south-west"
+          ],
+          "title": "Corner",
+          "type": "string"
+        },
+        "depth_m": {
+          "description": "South to north size of the part left out, in metres",
+          "exclusiveMinimum": 0,
+          "title": "Depth M",
+          "type": "number"
+        },
+        "width_m": {
+          "description": "West to east size of the part left out, in metres",
+          "exclusiveMinimum": 0,
+          "title": "Width M",
+          "type": "number"
+        }
+      },
+      "required": [
+        "corner",
+        "width_m",
+        "depth_m"
+      ],
+      "title": "FootprintCut",
+      "type": "object"
+    },
     "RoomSpec": {
       "properties": {
         "area_m2": {
@@ -30,6 +64,17 @@
           "description": "Fixed clear depth, if asked for",
           "title": "Depth M"
         },
+        "door_at": {
+          "default": "any",
+          "description": "Where the room's door goes along its wall: middle or near one end; only if asked",
+          "enum": [
+            "any",
+            "middle",
+            "end"
+          ],
+          "title": "Door At",
+          "type": "string"
+        },
         "level": {
           "default": 0,
           "description": "Storey index, 0 = ground floor",
@@ -54,6 +99,19 @@
           ],
           "title": "Side",
           "type": "string"
+        },
+        "through": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the room this one is entered through instead of the corridor, e.g. an en-suite through its bedroom; only if the person asks",
+          "title": "Through"
         },
         "type": {
           "enum": [
@@ -119,6 +177,15 @@
       "title": "Entrance Side",
       "type": "string"
     },
+    "footprint_cuts": {
+      "description": "Corners left out of the footprint rectangle (an L-shaped plan); only if the person asks",
+      "items": {
+        "$ref": "#/$defs/FootprintCut"
+      },
+      "maxItems": 2,
+      "title": "Footprint Cuts",
+      "type": "array"
+    },
     "footprint_depth_m": {
       "description": "Outside depth, south to north, in metres",
       "exclusiveMinimum": 0,
@@ -153,7 +220,7 @@
       "type": "array"
     },
     "schema_version": {
-      "default": "0.3.0",
+      "default": "0.4.0",
       "title": "Schema Version",
       "type": "string"
     }

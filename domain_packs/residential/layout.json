@@ -25,6 +25,7 @@
     "stair_flights": 2,
     "single_row_max_rooms": 2,
     "min_row_clear_depth": 1800,
+    "min_arm_width": 3000,
     "target_area_tolerance": 0.1
   },
   "default_area_m2": {
@@ -43,5 +44,6 @@
     "other": 8
   },
   "windowed_types": ["living", "kitchen", "dining", "bedroom", "study"],
-  "small_window_types": ["bathroom", "wc", "utility"]
+  "small_window_types": ["bathroom", "wc", "utility"],
+  "door_at_end_types": ["bedroom", "study"]
 }

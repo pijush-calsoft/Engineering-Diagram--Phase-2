@@ -46,6 +46,25 @@ def _dims(r: Room) -> tuple[float, float, float, float]:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _outline_faces(outline: list[tuple[float, float]], r: Room, t: float) -> set[str]:
+    """The sides a room faces: each edge of the (counter-clockwise) outline it runs along, within ``t``."""
+    out = set()
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1], strict=True):
+        horizontal = abs(ay - by) < 0.5
+        side = ("south" if bx > ax else "north") if horizontal else ("east" if by > ay else "west")
+        lo, hi = sorted((ax, bx)) if horizontal else sorted((ay, by))
+        for (px, py), (qx, qy) in zip(r.polygon, r.polygon[1:] + r.polygon[:1], strict=True):
+            if horizontal and abs(py - qy) < 0.5 and abs(py - ay) <= t:
+                u, v = sorted((px, qx))
+            elif not horizontal and abs(px - qx) < 0.5 and abs(px - ax) <= t:
+                u, v = sorted((py, qy))
+            else:
+                continue
+            if min(v, hi) - max(u, lo) > 1:
+                out.add(side)
+    return out
+
+
 TYPE_WORDS = {"living": "living room", "wc": "WC", "hall": "hall", "stair": "stair", "other": "room"}
 
 
@@ -180,6 +199,8 @@ def _side(ctx: Context, p: dict) -> Result:
         for s, ok in (("south", y0 <= t), ("north", y1 >= D - t), ("west", x0 <= t), ("east", x1 >= W - t))
         if ok
     ]
+    if ctx.plan.outline:  # an L-shaped plan (stage D10): a room faces the way the outline beside it does
+        faces = sorted(_outline_faces(ctx.plan.outline, r, t))
     return _ok(p["side"] in faces, f"faces {', '.join(faces) or 'no outside wall'}")
 
 

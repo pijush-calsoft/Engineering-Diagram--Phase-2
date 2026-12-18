@@ -307,6 +307,7 @@ export function PlanPanel({ runId, view, plan, selected, onSelect, onReview }: P
             <dt>Footprint</dt>
             <dd>
               {(plan.footprint[0] / 1000).toFixed(2)} × {(plan.footprint[1] / 1000).toFixed(2)} m
+              {plan.outline?.length ? `, ${plan.outline.length === 6 ? "L-shaped" : "corners left out"}` : ""}
             </dd>
           </div>
           <div>

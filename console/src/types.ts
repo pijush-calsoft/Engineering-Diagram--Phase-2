@@ -371,6 +371,8 @@ export type FloorPlan = {
   name: string;
   units: "mm";
   footprint: [number, number];
+  /** Stage D10 (OD-93): the outline when a corner is left out (an L-shaped plan); empty for the rectangle. */
+  outline?: Point[];
   levels: PlanLevel[];
   walls: PlanWall[];
   openings: PlanOpening[];
