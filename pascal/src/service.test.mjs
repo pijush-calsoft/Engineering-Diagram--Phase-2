@@ -1,7 +1,7 @@
 // Tests for the Pascal adapter (stage D8, OD-91): Pascal's own checks run on a two-storey scene.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyse, sizeStair, validate } from "../dist/service.mjs";
+import { analyse, detectRooms, ifcExport, ifcImport, sizeStair, validate } from "../dist/service.mjs";
 
 const FOOT = [[0, 0], [12, 0], [12, -9], [0, -9]];
 // A stair flight 4.76 m long in a 1.1 m wide stair room, x 1.45..2.55, z -1..-5.76 (rising towards -z).
@@ -85,4 +85,40 @@ test("rooms over rooms, clear heights and heads under beams", () => {
   const [h] = r.heads_under_beams;
   assert.equal(h.opening, "window_a");
   assert.ok(Math.abs(h.head - 2.4) < 1e-9 && Math.abs(h.soffit - 2.6) < 1e-9);
+});
+
+// Stage D9 (OD-92): a plan out to IFC by Pascal's exporter and back by its converter, and the rooms its
+// editor finds from the walls.
+function boxRoom() {
+  const walls = [[[0, 0], [4, 0]], [[4, 0], [4, -3]], [[4, -3], [0, -3]], [[0, -3], [0, 0]]];
+  return [
+    { id: "site_b", type: "site", parentId: null, children: ["building_b"] },
+    { id: "building_b", type: "building", parentId: "site_b", children: ["level_b"] },
+    { id: "level_b", type: "level", parentId: "building_b", level: 0, height: 3.0,
+      children: ["slab_b", ...walls.map((_, i) => `wall_b${i}`)] },
+    { id: "slab_b", type: "slab", parentId: "level_b", polygon: [[0, 0], [4, 0], [4, -3], [0, -3]], elevation: 0, thickness: 0.2 },
+    ...walls.map(([start, end], i) => ({ id: `wall_b${i}`, type: "wall", parentId: "level_b", start, end, thickness: 0.2, height: 3.0,
+      children: i === 0 ? ["door_b"] : [] })),
+    { id: "door_b", type: "door", parentId: "wall_b0", wallId: "wall_b0", position: [2, 1.05, 0], width: 0.9, height: 2.1 },
+  ];
+}
+
+test("Pascal's editor finds the room the four walls close, drawn to their centrelines", () => {
+  const { rooms } = detectRooms({ nodes: boxRoom() });
+  assert.equal(rooms.level_b.length, 1);
+  const xs = rooms.level_b[0].map((p) => p.x).sort((a, b) => a - b);
+  assert.deepEqual([xs[0], xs.at(-1)], [0, 4]);
+});
+
+test("a scene goes out as IFC and comes back with its walls, door and storey", async () => {
+  const { ifc, errors } = ifcExport({ nodes: boxRoom(), name: "box", timestamp: "2026-12-17T00:00:00Z" });
+  assert.deepEqual(errors, []);
+  assert.match(ifc, /^ISO-10303-21;/);
+  assert.match(ifc, /FILE_SCHEMA\(\('IFC4/);
+  assert.equal(ifcExport({ nodes: boxRoom(), name: "box", timestamp: "2026-12-17T00:00:00Z" }).ifc, ifc);
+  const { scene } = await ifcImport({ data_b64: Buffer.from(ifc).toString("base64") });
+  const kinds = Object.values(scene.nodes).map((n) => n.type);
+  assert.equal(kinds.filter((k) => k === "wall").length, 4);
+  assert.equal(kinds.filter((k) => k === "door").length, 1);
+  assert.ok(kinds.includes("level"));
 });

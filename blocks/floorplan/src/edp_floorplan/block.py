@@ -31,6 +31,7 @@ import os
 import time
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from edp_contracts import Artifact, BlockRequest, BlockResult, Flag, SourceLocator
 from edp_contracts.artifacts.build_sequence import SCHEMA_VERSION as SEQUENCE_SCHEMA_VERSION
@@ -405,7 +406,9 @@ class FloorPlanDesign:
 
 
 class FloorPlanRead(FloorPlanDesign):
-    """``fp_read``: an uploaded floor-plan DXF in, the ``floor_plan`` read from it out (phase C; OD-82).
+    """``fp_read``: an uploaded floor-plan DXF in, the ``floor_plan`` read from it out (phase C; OD-82). Also
+    (stage D9, OD-92) a Pascal Editor scene saved from the console's 3D editor, read against the plan it was
+    made from (``params["base_plan"]``), and an IFC file, turned into a scene by Pascal's converter.
 
     Every element keeps the drawing's entity handles as source locators. The run stops for a person to
     review the reading: a plan never gives storey height, slab thickness or door and window heights, so
@@ -413,7 +416,7 @@ class FloorPlanRead(FloorPlanDesign):
 
     name = "fp_read"
     version = "0.1.0"
-    accepts = {"dxf"}
+    accepts = {"dxf", "pascal_scene", "ifc"}
     produces = {
         "floor_plan",
         "plan_model",
@@ -428,9 +431,11 @@ class FloorPlanRead(FloorPlanDesign):
         from edp_floorplan.read import ReadError, read_dxf
 
         started = time.perf_counter()
-        arts = [a for a in req.inputs if a.kind == "dxf"]
+        arts = [a for a in req.inputs if a.kind in self.accepts]
         if len(arts) != 1:
-            return self._failed(req, "DRAWING_MISSING", f"expected one dxf input, got {len(arts)}")
+            return self._failed(
+                req, "DRAWING_MISSING", f"expected one dxf, scene or IFC input, got {len(arts)}"
+            )
         art = arts[0]
         source = art.sources[0] if art.sources else None
         if source is None:
@@ -439,7 +444,12 @@ class FloorPlanRead(FloorPlanDesign):
         try:
             layout_pack = load_layout(pack_name)
             reading = load_json(pack_name, "reading.json")
-            result = read_dxf(self.store.read(art.uri), source.file_id, source.version, reading, layout_pack)
+            if art.kind == "dxf":
+                result = read_dxf(
+                    self.store.read(art.uri), source.file_id, source.version, reading, layout_pack
+                )
+            else:
+                result = self._read_scene(req, art, source, reading)
         except PackError as exc:
             return self._failed(req, "PACK_INVALID", str(exc))
         except ReadError as exc:
@@ -449,6 +459,8 @@ class FloorPlanRead(FloorPlanDesign):
             stem = art.uri.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
             plan.name = stem.replace("_", " ").replace("-", " ").strip() or plan.name
         elements: list[tuple[str, list[SourceLocator]]] = [(w.id, w.sources) for w in plan.walls]
+        if art.kind != "dxf":
+            elements = []  # a scene's elements cite its nodes, not drawing entities
         elements += [(o.id, o.sources) for o in plan.openings]
         elements += [(r.id, r.sources) for r in plan.rooms]
         plan.drawing_handles = {
@@ -493,6 +505,66 @@ class FloorPlanRead(FloorPlanDesign):
                 "seconds": round(time.perf_counter() - started, 4),
             },
         )
+
+    def _read_scene(self, req: BlockRequest, art: Artifact, source: SourceLocator, reading: Any) -> Any:
+        """A Pascal scene (or an IFC file, through Pascal's converter) read into a plan; ``ReadError`` when it
+        cannot be."""
+        import base64
+        import json as _json
+        from types import SimpleNamespace
+
+        from edp_floorplan import pascal
+        from edp_floorplan.read import ReadError
+        from edp_floorplan.scene_read import SceneError, read_scene
+
+        data = self.store.read(art.uri)
+        extra: list[Flag] = []
+        if art.kind == "ifc":
+            try:
+                got = pascal.shared().call("ifc_import", data_b64=base64.b64encode(data).decode())
+            except pascal.PascalUnavailable as exc:
+                raise ReadError(
+                    f"IFC files are read by Pascal's converter, which is not built: {exc}"
+                ) from exc
+            except RuntimeError as exc:
+                raise ReadError(f"Pascal's converter could not read the IFC file: {exc}") from exc
+            scene = got["scene"]
+            skipped = (got.get("report") or {}).get("skippedGeometry") or {}
+            if skipped.get("elements"):
+                extra.append(Flag(code="IFC_GEOMETRY_SKIPPED", severity="review",
+                                  message=f"Pascal's converter skipped the geometry of {skipped['elements']} "
+                                  "element(s) of the IFC file"))  # fmt: skip
+        else:
+            try:
+                scene = _json.loads(data)
+            except ValueError as exc:
+                raise ReadError(f"the scene is not JSON: {exc}") from exc
+        base = None
+        if req.params.get("base_plan"):
+            base = FloorPlan.model_validate_json(self.store.read(str(req.params["base_plan"])))
+        try:
+            got_plan = read_scene(scene, base=base, version=source.version, reading=reading)
+        except SceneError as exc:
+            raise ReadError(str(exc)) from exc
+        flags = [*got_plan.flags, *extra]
+        what = "IFC file" if art.kind == "ifc" else "3D model"
+        said = []
+        if got_plan.added:
+            said.append(f"added {', '.join(got_plan.added[:8])}")
+        if got_plan.removed:
+            said.append(f"removed {', '.join(got_plan.removed[:8])}")
+        message = f"Read from a {what}" + (f": {'; '.join(said)}" if said else "")
+        flags.append(Flag(code="READ_FROM_SCENE", severity="info", message=message))
+        stats = {
+            "walls": len(got_plan.plan.walls),
+            "openings": len(got_plan.plan.openings),
+            "rooms": len(got_plan.plan.rooms),
+            "levels": len(got_plan.plan.levels),
+            "added": got_plan.added,
+            "removed": got_plan.removed,
+            "source": art.kind,
+        }
+        return SimpleNamespace(plan=got_plan.plan, flags=flags, stats=stats)
 
 
 def _some(messages: Iterable[str], shown: int = 5) -> str:

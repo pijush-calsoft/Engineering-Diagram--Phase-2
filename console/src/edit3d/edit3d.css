@@ -1,0 +1,50 @@
+/* Stage D9 (OD-92): the styles of Pascal's editor page (edit3d.html). Pascal's editor is styled with Tailwind
+   v4 and Pascal's theme tokens (its viewer's ui/theme.css), set up as Pascal's own editor app sets them up
+   (apps/editor/app/globals.css): Tailwind reads the class names in the vendored source. */
+@import "tailwindcss" source(none);
+@import "../../../pascal/vendor/viewer/src/ui/theme.css";
+@source "../../../pascal/vendor/editor/src";
+@source "../../../pascal/vendor/viewer/src/ui";
+@source "../../../pascal/vendor/nodes/src";
+@source "../components/EditView.tsx";
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* The console's colours, for the engine's verdict (proposals.css, stage D7). */
+:root {
+  --ink: #1f2b33;
+  --graphite: #66737c;
+  --rule: #c9d1d4;
+  --line: #eef0f2;
+  --redline: #c62b35;
+  --trace: #147a93;
+}
+
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { font-family: var(--font-sans); color: var(--ink); background: #fff; }
+
+.edit-3d { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; }
+.edit-3d-stage { position: relative; min-width: 0; overflow: hidden; }
+.edit-3d-panel {
+  border-left: 1px solid var(--rule); padding: 12px; overflow: auto;
+  display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.45;
+}
+.edit-3d-panel h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.edit-3d-panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.edit-3d-panel input { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.edit-3d-panel button {
+  border-radius: 6px; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--trace); color: #fff;
+}
+.edit-3d-panel button:disabled { opacity: 0.55; cursor: default; }
+.edit-3d-panel a { color: var(--trace); text-decoration: underline; }
+.edit-3d-panel ul { list-style: disc; padding-left: 18px; margin: 0; }
+.edit-3d-panel ul.proposals { list-style: none; padding-left: 0; }
+.edit-3d-panel details > summary { cursor: pointer; }
+.edit-3d-actions { display: flex; gap: 12px; align-items: center; }
+.edit-3d-note { padding: 24px; color: var(--graphite); }
+.edit-3d .muted { color: var(--graphite); margin: 0; }
+.edit-3d .error { color: var(--redline); margin: 0; }
+.pascal-icon-stand-in { border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); }

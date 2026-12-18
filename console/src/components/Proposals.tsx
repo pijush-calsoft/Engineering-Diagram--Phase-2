@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { DesignProposals, Disposition, ProposalDelta } from "../types";
+import "../proposals.css";
 
 // Stage D7 (OD-90): AI proposes, the engine disposes, the person decides. Proposals come from the engine
 // (from what the checks found), from the model (grounded: each cites what it stands on) and from the
@@ -59,16 +60,17 @@ function Deltas({ deltas }: { deltas: ProposalDelta[] }) {
   );
 }
 
-function Card({
+/** One disposition. Without the handlers (a plan edited in 3D, stage D9) it is shown without its actions. */
+export function Card({
   d,
   onTake,
   onSetAside,
   onLock,
 }: {
   d: Disposition;
-  onTake: () => void;
-  onSetAside: () => void;
-  onLock: (key: string) => void;
+  onTake?: () => void;
+  onSetAside?: () => void;
+  onLock?: (key: string) => void;
 }) {
   const reach = Object.entries(d.reach).filter(([, n]) => n > 0);
   return (
@@ -86,13 +88,15 @@ function Card({
         {d.proposal.edits.map((e) => (
           <li key={e}>
             <code>{e}</code>
-            <button
-              className="link"
-              onClick={() => onLock(lockKey(e))}
-              title="Keep this value as it is: no proposal may change it"
-            >
-              Fix {lockKey(e)}
-            </button>
+            {onLock && (
+              <button
+                className="link"
+                onClick={() => onLock(lockKey(e))}
+                title="Keep this value as it is: no proposal may change it"
+              >
+                Fix {lockKey(e)}
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -134,7 +138,7 @@ function Card({
           </li>
         </ul>
       </details>
-      {d.decision !== "rejected" && (
+      {d.decision !== "rejected" && onTake && onSetAside && (
         <div className="proposal-actions">
           <button className="secondary" onClick={onTake}>
             Take

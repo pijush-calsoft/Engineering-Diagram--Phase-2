@@ -781,3 +781,16 @@ export type SpatialModel = {
   agreements: SpaceAgreement[];
   scene: PascalNode[];
 };
+
+// Stage D9 (OD-92): a plan edited in 3D. Pascal Editor's scene graph, and what the engine made of an edit.
+export type PascalSceneGraph = {
+  nodes: Record<string, { id: string; type: string; parentId: string | null; [k: string]: unknown }>;
+  rootNodeIds: string[];
+};
+export type SceneReply = {
+  disposition: Disposition;
+  flags: Flag[];
+  added: string[];
+  removed: string[];
+  run_id: string | null;
+};

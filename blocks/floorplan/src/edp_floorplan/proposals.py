@@ -41,7 +41,7 @@ from edp_contracts.artifacts.design_proposals import (
     Proposal,
     ProposalSource,
 )
-from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, RoomSpec
+from edp_contracts.artifacts.floor_plan import FloorPlan, PlanBrief, Point, RoomSpec
 from edp_floorplan.layout import LayoutError, layout
 from edp_floorplan.pack import PACK, LayoutPack, PackError, load_json, load_layout
 from edp_floorplan.verify import Run, analyse, verify
@@ -322,7 +322,7 @@ SOURCE = SourceLocator(file_id="proposal", version="preview", handle="brief", co
 
 @dataclass
 class Assessed:
-    brief: PlanBrief
+    brief: PlanBrief  # for a plan read from a drawing or edited in 3D, the one it describes (stage D9)
     plan: FloorPlan
     flags: list[Any]
     run: Run
@@ -337,6 +337,30 @@ def _names(brief: PlanBrief) -> set[tuple[str, int]]:
     return {(r.name, r.level) for r in brief.rooms}
 
 
+def plan_brief(plan: FloorPlan) -> PlanBrief:
+    """The brief a plan describes, for a plan no brief laid out (read from a drawing or edited in 3D): its
+    rooms by name, type and level, its footprint and storeys. Every value is the plan's, so none is
+    assumed."""
+    entrance = next((o for o in plan.openings if o.kind == "entrance"), None)
+    side = "any"
+    if entrance is not None:
+        faces = _faces(plan, next(iter(entrance.connects), ""))
+        side = sorted(faces)[0] if faces else "any"
+    rooms = [
+        RoomSpec(name=r.name, type=r.type, level=r.level, area_m2=r.area_m2 or None)
+        for r in sorted(plan.rooms, key=lambda r: (r.level, r.id))
+        if r.type != "other"
+    ] or [RoomSpec(name=plan.rooms[0].name, type=plan.rooms[0].type, level=plan.rooms[0].level)]
+    return PlanBrief(
+        name=plan.name,
+        footprint_width_m=plan.footprint[0] / 1000,
+        footprint_depth_m=plan.footprint[1] / 1000,
+        levels=max(1, min(4, len(plan.levels))),
+        entrance_side=side if side != "any" else "west",
+        rooms=rooms,
+    )
+
+
 def assess(
     brief: PlanBrief,
     pack: str = PACK,
@@ -346,9 +370,24 @@ def assess(
     """Lay the brief out and measure the whole design. ``previous`` is what the current plan means to keep,
     ``origin`` what the project's first plan meant to keep. Raises ``LayoutError`` when it cannot be laid
     out."""
+    plan, flags = layout(brief, load_layout(pack), SOURCE)
+    return measure(plan, list(flags), brief, pack, previous, origin)
+
+
+def measure(
+    plan: FloorPlan,
+    flags: list[Any],
+    brief: PlanBrief | None = None,
+    pack: str = PACK,
+    previous: DesignIntent | None = None,
+    origin: DesignIntent | None = None,
+) -> Assessed:
+    """Measure the whole design of ``plan`` as it stands (laid out from ``brief``, read from a drawing, or
+    edited in 3D): every D1 to D8 analysis, verification and the 16 measures."""
     lp = load_layout(pack)
-    plan, flags = layout(brief, lp, SOURCE)
     run = analyse(plan, pack, "preview://plan", brief, SOURCE, previous=previous)
+    if brief is None:
+        brief = plan_brief(plan)
     v = verify(run, load_json(pack, "requirements.json"))
     asked = _names(brief)
     assert run.flows and run.sequence and run.slabs and run.checks and run.intent
@@ -1024,3 +1063,162 @@ def grounding(
         "you_may_cite": sorted(references(a)),
     }  # fmt: skip
     return json.dumps(data, sort_keys=True, default=str)
+
+
+# --- stage D9 (OD-92): a plan edited in 3D, disposed of as the person's own change ----------------------
+
+
+def _bbox_mm(poly: list[Point]) -> tuple[float, float]:
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    return max(xs) - min(xs), max(ys) - min(ys)
+
+
+def _faces(plan: FloorPlan, room_id: str) -> set[str]:
+    """The sides of the building a room's outside walls face."""
+    xs = [p[0] for w in plan.walls if w.exterior for p in (w.start, w.end)]
+    ys = [p[1] for w in plan.walls if w.exterior for p in (w.start, w.end)]
+    if not xs:
+        return set()
+    out: set[str] = set()
+    for w in plan.walls:
+        if not (w.exterior and room_id in w.spaces):
+            continue
+        if w.start[1] == w.end[1]:
+            out.add("north" if abs(w.start[1] - max(ys)) < abs(w.start[1] - min(ys)) else "south")
+        elif w.start[0] == w.end[0]:
+            out.add("east" if abs(w.start[0] - max(xs)) < abs(w.start[0] - min(xs)) else "west")
+    return out
+
+
+def scene_changes(before: FloorPlan, after: FloorPlan) -> list[tuple[str, str, set[str]]]:
+    """What an edit in 3D changed, element by element: (edit, in plain words, the brief keys it touches)."""
+    out: list[tuple[str, str, set[str]]] = []
+    rb, ra = {r.id: r for r in before.rooms}, {r.id: r for r in after.rooms}
+    for rid in sorted(set(rb) | set(ra)):
+        a, b = rb.get(rid), ra.get(rid)
+        if a is None and b is not None:
+            out.append((f"scene:{rid}:added", f"adds {b.name} ({b.type}, {b.area_m2:g} m², level {b.level})",
+                        {"rooms", room_key(b.name, b.level)}))  # fmt: skip
+            continue
+        if b is None and a is not None:
+            k = room_key(a.name, a.level)
+            out.append((f"scene:{rid}:removed", f"removes {a.name}", {"rooms", k, f"{k}.exists"}))
+            continue
+        assert a is not None and b is not None
+        k = room_key(a.name, a.level)
+        if b.name != a.name or b.type != a.type:
+            out.append((f"scene:{rid}:renamed", f"{a.name} ({a.type}) becomes {b.name} ({b.type})", {k}))
+        if abs(b.area_m2 - a.area_m2) > max(0.05, 0.01 * a.area_m2):
+            out.append((f"scene:{rid}:area", f"{a.name} {a.area_m2:g} to {b.area_m2:g} m²", {k, f"{k}.area"}))
+        (wa, da), (wb, db) = _bbox_mm(a.polygon), _bbox_mm(b.polygon)
+        for f, x, y in (("width", wa, wb), ("depth", da, db)):
+            if abs(x - y) > 10:
+                out.append(
+                    (f"scene:{rid}:{f}", f"{a.name} {f} {x / 1000:g} to {y / 1000:g} m", {k, f"{k}.{f}"})
+                )
+        fa, fb = _faces(before, rid), _faces(after, rid)
+        if fa != fb:
+            said = ", ".join(sorted(fb)) or "no outside wall"
+            out.append((f"scene:{rid}:side", f"{a.name} now faces {said}", {k, f"{k}.side"}))
+    wb_, wa_ = {w.id: w for w in before.walls}, {w.id: w for w in after.walls}
+    for wid in sorted(set(wb_) | set(wa_)):
+        a_w, b_w = wb_.get(wid), wa_.get(wid)
+        if a_w is None:
+            out.append((f"scene:{wid}:added", f"adds wall {wid}", set()))
+        elif b_w is None:
+            out.append((f"scene:{wid}:removed", f"removes wall {wid}", set()))
+        elif (math.dist(a_w.start, b_w.start) > 5 or math.dist(a_w.end, b_w.end) > 5
+              or abs(a_w.thickness - b_w.thickness) > 1):  # fmt: skip
+            out.append((f"scene:{wid}:moved", f"moves or resizes wall {wid}", set()))
+    ob, oa = {o.id: o for o in before.openings}, {o.id: o for o in after.openings}
+    for oid in sorted(set(ob) | set(oa)):
+        a_o, b_o = ob.get(oid), oa.get(oid)
+        keys = {"entrance"} if "entrance" in {getattr(a_o, "kind", ""), getattr(b_o, "kind", "")} else set()
+        if a_o is None:
+            assert b_o is not None
+            out.append((f"scene:{oid}:added", f"adds a {b_o.kind} on {b_o.wall}", keys))
+        elif b_o is None:
+            out.append((f"scene:{oid}:removed", f"removes {a_o.kind} {oid}", keys))
+        elif (b_o.wall != a_o.wall or abs(b_o.offset - a_o.offset) > 10 or abs(b_o.width - a_o.width) > 1
+              or abs(b_o.height - a_o.height) > 1 or abs(b_o.sill - a_o.sill) > 1):  # fmt: skip
+            out.append((f"scene:{oid}:moved", f"moves or resizes {a_o.kind} {oid}", keys))
+    for axis, i in (("width", 0), ("depth", 1)):
+        if abs(after.footprint[i] - before.footprint[i]) > 10:
+            out.append((f"scene:footprint.{axis}", f"footprint {axis} {before.footprint[i] / 1000:g} to "
+                        f"{after.footprint[i] / 1000:g} m", {"footprint", f"footprint.{axis}"}))  # fmt: skip
+    if len(after.levels) != len(before.levels):
+        out.append(("scene:levels", f"{len(before.levels)} to {len(after.levels)} storeys", {"levels"}))
+    for lb, la in zip(before.levels, after.levels, strict=False):
+        if abs(lb.height - la.height) > 1:
+            said = f"{la.name} storey height {lb.height:g} to {la.height:g} mm"
+            out.append((f"scene:L{la.index}:height", said, set()))
+    return out
+
+
+def dispose_plan(
+    after_plan: FloorPlan,
+    after_flags: list[Any],
+    base: Assessed,
+    pack: str = PACK,
+    previous: DesignIntent | None = None,
+    origin: DesignIntent | None = None,
+    locked: Iterable[str] = (),
+    stated: Iterable[str] = (),
+    title: str = "",
+) -> tuple[Disposition, Assessed | None]:
+    """Validate, verify and dispose of a plan the person edited in 3D, against the current design ``base``.
+    The person's own change (as D7's accept): held to R1 (something changed), R2 (nothing they fixed), R3 (the
+    plan can be analysed) and R4 (the cross-checks agree); otherwise approved when worse on nothing, else
+    referred with what it costs, the intents it breaks and the values stated at the start it changes."""
+    changes = scene_changes(base.plan, after_plan)
+    p = Proposal(id=" ; ".join(c[0] for c in changes) or "scene:none", source="person",
+                 title=title or "Edited in 3D", edits=[c[0] for c in changes])  # fmt: skip
+    out = Disposition(proposal=p, decision="rejected", changes=[c[1] for c in changes])
+    if not changes:
+        out.reasons, out.rule = ["the 3D model changes nothing in the plan"], "R1 edits"
+        return out, None
+    touched = {k for c in changes for k in c[2]}
+    hit = sorted(touched & set(locked))
+    if hit:
+        out.reasons, out.rule = [f"changes what you fixed: {', '.join(hit)}"], "R2 fixed"
+        return out, None
+    try:
+        after = measure(after_plan, after_flags, None, pack, previous, origin)
+    except (PackError, ValueError, AssertionError) as exc:
+        out.reasons, out.rule = [f"the edited plan cannot be analysed: {exc}"], "R3 layout"
+        return out, None
+    out.validated = out.verified = True
+    out.stated_changed = sorted({c[1] for c in changes if c[2] & set(stated)})
+    changed = after.parts - base.parts
+    out.reach = dict(sorted(Counter(k[0] for k in changed.elements()).items()))
+    out.deltas = _deltas(base.values, after.values)
+    out.gains = [_say(d) for d in out.deltas if d.effect == "better"]
+    out.costs = [_say(d) for d in out.deltas if d.effect == "worse"]
+    if after.values["cross_checks_failed"]:
+        out.rule = "R4 cross-checks"
+        out.reasons = [f.message for f in after.findings if f.code == "CROSS_CHECK_FAILED"]
+        return out, after
+    reasons: list[str] = []
+    if out.costs:
+        reasons.append("a trade for you to weigh: worse on "
+                       + ", ".join(d.label.lower() for d in out.deltas if d.effect == "worse"))  # fmt: skip
+    if out.stated_changed:
+        reasons.append("changes what you asked for at the start: " + "; ".join(out.stated_changed))
+    # What the edit newly gets wrong, by name: the rules and requirements it fails that the plan passed.
+    before = {(f.code, f.message) for f in base.findings}
+    failing = ("RULE_FAILED", "REQUIREMENT_NOT_MET", "SLAB_OVER_LIMIT", "ROUTE_THROUGH_PRIVATE")
+    new = [f.message for f in after.findings if f.code in failing and (f.code, f.message) not in before]
+    reasons += [f"now fails: {m}" for m in new][:6]
+    reasons += [f"breaks: {s}" for s in after.broken][:5]
+    review = [f.message for f in after_flags if getattr(f, "severity", "info") != "info"]
+    reasons += review[:5]
+    if reasons:
+        out.decision, out.reasons = "referred", reasons
+    else:
+        out.decision = "approved"
+        out.reasons = (
+            ["better on " + ", ".join(d.label.lower() for d in out.deltas if d.effect == "better")
+             + "; worse on nothing"]
+            if out.gains else ["changes no measure"]
+        )  # fmt: skip
+    return out, after

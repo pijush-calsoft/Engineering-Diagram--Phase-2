@@ -1,0 +1,271 @@
+'use client'
+
+import {
+  type AnyNode,
+  type AnyNodeId,
+  type FloorplanGeometry,
+  formatLinearMeasurement,
+  type GeometryContext,
+  nodeRegistry,
+  useScene,
+} from '@pascal-app/core'
+import { useViewer } from '@pascal-app/viewer'
+import { FloorplanDimensionRenderer, FloorplanGeometryRenderer } from '@pascal-app/viewer/ui'
+import { memo, useMemo } from 'react'
+import usePlacementPreview from '../../../store/use-placement-preview'
+import { usePlacementTyping } from '../../../store/use-placement-typing'
+import { useFloorplanRender, useFloorplanSceneRotation } from '../floorplan-render-context'
+import { FloorplanPlacementTypingHud } from './floorplan-placement-typing-hud'
+
+export interface FloorplanNodePreviewProps {
+  node: AnyNode
+  parentNode?: AnyNode | null
+  contextNodes?: AnyNode[]
+  opacity?: number
+  className?: string
+  selected?: boolean
+  highlighted?: boolean
+  hovered?: boolean
+  moving?: boolean
+  refused?: boolean
+}
+
+/**
+ * Stateless floor-plan ghost for an already-positioned node. Hosts can use
+ * this to render host-owned placement previews without publishing transient
+ * state into the editor's local placement-preview store.
+ */
+export const FloorplanNodePreview = memo(function FloorplanNodePreview({
+  node,
+  parentNode = null,
+  contextNodes: previewContextNodes = [],
+  opacity = 0.5,
+  className,
+  selected = false,
+  highlighted = false,
+  hovered = false,
+  moving = false,
+  refused = false,
+}: FloorplanNodePreviewProps) {
+  const nodes = useScene((state) => state.nodes)
+  const unit = useViewer((state) => state.unit)
+  const renderContext = useFloorplanRender()
+
+  const geometry = useMemo(() => {
+    const definition = nodeRegistry.get(node.type)
+    const builder = definition?.floorplan
+    if (!builder) return null
+
+    const overrides = new Map(previewContextNodes.map((value) => [value.id, value]))
+    overrides.set(node.id, node)
+    if (parentNode) overrides.set(parentNode.id, parentNode)
+    const contextNodes = new Proxy(nodes, {
+      get: (target, key) =>
+        typeof key === 'string' ? (overrides.get(key) ?? target[key]) : Reflect.get(target, key),
+    })
+    const resolvedParent =
+      parentNode ?? (node.parentId ? (contextNodes[node.parentId] ?? null) : null)
+    const childIds = (node as AnyNode & { children?: AnyNodeId[] }).children ?? []
+    const children = childIds.flatMap((id) => {
+      const child = contextNodes[id]
+      return child ? [child] : []
+    })
+    const siblings = useScene.document
+      .byParent(node.parentId)
+      .filter(
+        (candidate) =>
+          candidate.id !== node.id &&
+          candidate.type === node.type &&
+          candidate.parentId === node.parentId,
+      )
+    const levelData = definition.computeFloorplanLevelData?.({
+      siblings: [node, ...siblings],
+      nodes: contextNodes,
+    })
+    const ctx: GeometryContext = {
+      resolve: <N = AnyNode>(id: AnyNodeId) => contextNodes[id] as N | undefined,
+      children,
+      siblings,
+      parent: resolvedParent,
+      levelData,
+      sceneNodes: contextNodes,
+      viewState: renderContext
+        ? {
+            selected,
+            unit,
+            highlighted,
+            hovered,
+            moving,
+            palette: renderContext.palette,
+          }
+        : undefined,
+    }
+
+    const built = (builder as (n: AnyNode, c: GeometryContext) => FloorplanGeometry | null)(
+      node,
+      ctx,
+    )
+    if (
+      !built &&
+      refused &&
+      definition.placement?.family === 'hosted-opening' &&
+      'position' in node
+    ) {
+      const width = 'width' in node && typeof node.width === 'number' ? node.width : 1
+      const yaw =
+        'rotation' in node ? (Array.isArray(node.rotation) ? node.rotation[1] : node.rotation) : 0
+      return {
+        kind: 'group',
+        transform: { translate: [node.position[0], node.position[2]], rotate: -yaw },
+        children: [{ kind: 'rect', x: -width / 2, y: -0.05, width, height: 0.1, fill: '#ef4444' }],
+      } satisfies FloorplanGeometry
+    }
+    return built
+  }, [
+    highlighted,
+    hovered,
+    moving,
+    node,
+    nodes,
+    parentNode,
+    previewContextNodes,
+    refused,
+    renderContext,
+    selected,
+    unit,
+  ])
+  if (!geometry) return null
+
+  return (
+    <g className={className} opacity={opacity} pointerEvents="none">
+      <FloorplanGeometryRenderer geometry={geometry} pointerEventsOverride="none" />
+    </g>
+  )
+})
+
+/**
+ * Renders a faint, non-interactive ghost of the node being placed by a
+ * registry placement tool (e.g. column), following the cursor in the floor
+ * plan. The 3D view shows a translucent mesh preview; in 2D that mesh is
+ * hidden (canvas `display:none`), so without this the user only saw the grid
+ * cursor dot + alignment guides — no sense of the footprint they were about
+ * to drop. The placement tool publishes a transient, already-positioned +
+ * aligned node to `usePlacementPreview`; we build its `def.floorplan`
+ * footprint with active sibling, level-data, and theme context so kind-specific
+ * shapes match the committed renderer.
+ *
+ * Mounted inside the floor-plan scene `<g>` so the geometry's level-local
+ * meters get the same world→SVG transform every other entry does.
+ */
+export const FloorplanPlacementPreviewLayer = memo(function FloorplanPlacementPreviewLayer() {
+  const valid = usePlacementPreview((s) => s.valid)
+  const reason = usePlacementPreview((s) => s.reason)
+  const reasonAt = usePlacementPreview((s) => s.reasonAt)
+  const node = usePlacementPreview((s) => s.node)
+  const parentNode = usePlacementPreview((s) => s.parentNode)
+  const contextNodes = usePlacementPreview((s) => s.contextNodes)
+  const dimensions = usePlacementPreview((s) => s.dimensions)
+  const activeDimensionId = usePlacementPreview((s) => s.activeDimensionId)
+  const dimensionInput = usePlacementPreview((s) => s.dimensionInput)
+  const typingProjectedPosition = usePlacementTyping((s) => s.projectedPosition)
+  const unit = useViewer((s) => s.unit)
+  const metricNotation = useViewer((s) => s.metricNotation)
+  const sceneRotationDeg = useFloorplanSceneRotation()
+  const unitsPerPixel = useFloorplanRender()?.unitsPerPixel ?? 1
+  if (!node) return null
+
+  return (
+    <>
+      <g
+        data-floorplan-placement-preview
+        data-invalid={!valid || undefined}
+        style={valid ? undefined : { filter: 'sepia(1) saturate(20) hue-rotate(320deg)' }}
+      >
+        <FloorplanNodePreview
+          contextNodes={contextNodes}
+          node={node}
+          parentNode={parentNode}
+          refused={!valid}
+        />
+        {typingProjectedPosition ? (
+          <FloorplanPlacementTypingHud
+            sceneRotationDeg={sceneRotationDeg}
+            unitsPerPixel={unitsPerPixel}
+            x={typingProjectedPosition[0]}
+            y={typingProjectedPosition[2]}
+          />
+        ) : null}
+        <g data-floorplan-placement-dimensions>
+          {dimensions
+            .filter((dimension) => dimension.renderInFloorplan !== false)
+            .map((dimension) => (
+              <FloorplanDimensionRenderer
+                geometry={{
+                  kind: 'dimension',
+                  start: [dimension.start[0], dimension.start[2]],
+                  end: [dimension.end[0], dimension.end[2]],
+                  offsetNormal: dimension.offsetNormal,
+                  offsetDistance: dimension.offsetDistance,
+                  extensionOvershoot: 0.04,
+                  text:
+                    dimension.id === activeDimensionId && dimensionInput
+                      ? dimensionInput
+                      : formatLinearMeasurement(dimension.value, unit, metricNotation),
+                  stroke: '#6366f1',
+                }}
+                key={dimension.id}
+                onSelect={() => usePlacementPreview.getState().selectDimension(dimension.id)}
+                sceneRotationDeg={sceneRotationDeg}
+              />
+            ))}
+        </g>
+      </g>
+      {!valid && reason && reasonAt ? (
+        <FloorplanPlacementReason
+          reason={reason}
+          sceneRotationDeg={sceneRotationDeg}
+          unitsPerPixel={unitsPerPixel}
+          x={reasonAt[0]}
+          y={reasonAt[2]}
+        />
+      ) : null}
+    </>
+  )
+})
+
+/** Why the ghost is red: one screen-sized line beside the cursor, never under it. */
+export function FloorplanPlacementReason({
+  reason,
+  sceneRotationDeg,
+  unitsPerPixel,
+  x,
+  y,
+}: {
+  reason: string
+  sceneRotationDeg: number
+  unitsPerPixel: number
+  x: number
+  y: number
+}) {
+  return (
+    <g
+      data-floorplan-placement-reason
+      pointerEvents="none"
+      transform={`translate(${x} ${y}) rotate(${-sceneRotationDeg}) scale(${Math.max(unitsPerPixel, 1e-6)})`}
+    >
+      <text
+        fill="#ffffff"
+        fontSize={12}
+        fontWeight={600}
+        paintOrder="stroke"
+        stroke="#dc2626"
+        strokeLinejoin="round"
+        strokeWidth={5}
+        x={16}
+        y={-14}
+      >
+        {reason}
+      </text>
+    </g>
+  )
+}

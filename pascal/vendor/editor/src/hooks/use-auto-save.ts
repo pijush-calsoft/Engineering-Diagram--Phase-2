@@ -1,0 +1,482 @@
+'use client'
+
+import {
+  endScenePreview,
+  isScenePreviewing,
+  subscribeSceneCommits,
+  subscribeScenePreview,
+  useScene,
+} from '@pascal-app/core'
+import {
+  SceneSerializer,
+  type SerializedScene,
+  StaleWorkerResultError,
+} from '@pascal-app/core/document'
+import { useCallback, useEffect, useRef } from 'react'
+import {
+  getSavedSceneDocument,
+  hasSaveDrafts,
+  type SceneGraph,
+  saveSceneToLocalStorage,
+} from '../lib/scene'
+
+const AUTOSAVE_DEBOUNCE_MS = 1000
+const STRUCTURAL_NODE_COUNT = 4
+
+export function isSuspiciousNodeDrop(previousNodeCount: number, currentNodeCount: number) {
+  return (
+    previousNodeCount > STRUCTURAL_NODE_COUNT &&
+    currentNodeCount <= STRUCTURAL_NODE_COUNT &&
+    previousNodeCount - currentNodeCount > 1
+  )
+}
+
+/**
+ * Tracks the node count of the graph we believe is stored, which is what the
+ * accidental-wipe guard measures every write against.
+ *
+ * The distinction that matters: a graph that came from storage is authoritative
+ * and has to become the new baseline, while an edited or previewed graph must
+ * not. Seeding the baseline once at mount is not enough — the hook mounts
+ * before the scene has loaded, so it would sit at ~0 for the whole session and
+ * `isSuspiciousNodeDrop` could never fire.
+ */
+export function createStoredNodeCountTracker(initialNodeCount: number) {
+  let count = initialNodeCount
+
+  return {
+    get count() {
+      return count
+    },
+    /** A graph read from storage — it defines what "populated" means from here. */
+    trackLoadedGraph(nodeCount: number) {
+      count = nodeCount
+    },
+    /**
+     * `false` when the write would drop a populated scene to a bare scaffold,
+     * which is an accidental full deletion far more often than an intent. The
+     * caller reports the block; on `true` the write becomes the new baseline.
+     */
+    allowWrite(nodeCount: number, guardAgainstSceneWipe = true) {
+      if (guardAgainstSceneWipe && isSuspiciousNodeDrop(count, nodeCount)) return false
+      count = nodeCount
+      return true
+    },
+  }
+}
+
+export type ExitFlushDecision = 'skip-clean' | 'skip-loading' | 'blocked-suspicious' | 'flush'
+
+/**
+ * Decides what the unload/unmount flush may do with the store's current
+ * content. Pure so the wipe scenarios stay unit-testable.
+ *
+ * `skip-loading` is the load-bearing branch: while a scene load is in flight
+ * the store passes through an intermediate `unloadScene()` state — zero nodes,
+ * zero roots — that is NOT user data. A flush fired in that window (StrictMode
+ * simulated unmount in dev, a quick tab close or navigation in prod) used to
+ * serialize that empty store and PUT it over the server copy, wiping the scene
+ * at v2. The dirty flag alone cannot protect here: document-level writes that
+ * land before hydration (e.g. the host-panel default `installedPlugins` sync)
+ * mark the session dirty without any user edit.
+ */
+export function decideExitFlush(opts: {
+  isLoadingScene: boolean
+  hasDirtyChanges: boolean
+  storedNodeCount: number
+  currentNodeCount: number
+  guardAgainstSceneWipe?: boolean
+}): ExitFlushDecision {
+  if (!opts.hasDirtyChanges) return 'skip-clean'
+  if (opts.isLoadingScene) return 'skip-loading'
+  if (
+    opts.guardAgainstSceneWipe !== false &&
+    isSuspiciousNodeDrop(opts.storedNodeCount, opts.currentNodeCount)
+  ) {
+    return 'blocked-suspicious'
+  }
+  return 'flush'
+}
+
+export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'paused' | 'error'
+
+interface UseAutoSaveOptions {
+  guardAgainstSceneWipe?: boolean
+  onSaveSerialized?: (scene: SerializedScene, options?: { keepalive?: boolean }) => Promise<void>
+  onSave?: (scene: SceneGraph, options?: { keepalive?: boolean }) => Promise<void>
+  onDirty?: () => void
+  onSaveStatusChange?: (status: SaveStatus) => void
+  isVersionPreviewMode?: boolean
+}
+
+/**
+ * Generic autosave hook. Subscribes to the scene store and debounces saves.
+ * Falls back to localStorage when no `onSave` is provided.
+ *
+ * ⚠️  Mount in exactly ONE component (the Editor).
+ */
+export function useAutoSave({
+  guardAgainstSceneWipe = true,
+  onSave,
+  onSaveSerialized,
+  onDirty,
+  onSaveStatusChange,
+  isVersionPreviewMode = false,
+}: UseAutoSaveOptions): {
+  beginSceneLoad: () => void
+  completeSceneLoad: () => void
+  saveNow: () => void
+} {
+  const saveTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined)
+  const isSavingRef = useRef(false)
+  // Starts TRUE: the scene is "loading" from mount until the Editor's load
+  // effect completes its first hydration. The Editor's load effect runs
+  // several hooks AFTER this one (hook order), so store writes in that gap —
+  // e.g. `useHostPanels` syncing default `installedPlugins` on mount — must
+  // not mark the session dirty or arm a save: the store still holds the empty
+  // pre-hydration state, and flushing it wipes the scene server-side.
+  const isLoadingSceneRef = useRef(true)
+  const pendingSaveRef = useRef(false)
+  const executeSaveRef = useRef<(() => Promise<void>) | null>(null)
+  const hasDirtyChangesRef = useRef(false)
+  const loadEpochRef = useRef(0)
+
+  // Keep latest callback/value refs so the stable subscription always uses current values
+  const onSaveRef = useRef(onSave)
+  const onSaveSerializedRef = useRef(onSaveSerialized)
+  onSaveSerializedRef.current = onSaveSerialized
+  const onDirtyRef = useRef(onDirty)
+  const onSaveStatusChangeRef = useRef(onSaveStatusChange)
+  const isVersionPreviewModeRef = useRef(isVersionPreviewMode)
+  const guardAgainstSceneWipeRef = useRef(guardAgainstSceneWipe)
+
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+  useEffect(() => {
+    onDirtyRef.current = onDirty
+  }, [onDirty])
+  useEffect(() => {
+    onSaveStatusChangeRef.current = onSaveStatusChange
+  }, [onSaveStatusChange])
+  useEffect(() => {
+    isVersionPreviewModeRef.current = isVersionPreviewMode
+  }, [isVersionPreviewMode])
+  useEffect(() => {
+    guardAgainstSceneWipeRef.current = guardAgainstSceneWipe
+  }, [guardAgainstSceneWipe])
+
+  const setSaveStatus = useCallback((status: SaveStatus) => {
+    onSaveStatusChangeRef.current?.(status)
+  }, [])
+
+  // Stable subscription to scene changes
+  useEffect(() => {
+    const serializer =
+      typeof Worker === 'undefined' || (onSaveRef.current && !onSaveSerializedRef.current)
+        ? undefined
+        : new SceneSerializer(useScene.document)
+    const storedNodeCount = createStoredNodeCountTracker(useScene.document.nodeCount)
+    const observedCommits = new WeakSet<object>()
+    let dirtyCommit: object | undefined
+    const stopTrackingLoads = useScene.document.subscribe(() => {
+      if (isLoadingSceneRef.current && !isScenePreviewing())
+        storedNodeCount.trackLoadedGraph(useScene.document.nodeCount)
+    })
+
+    async function executeSave() {
+      // A held scene preview is on screen, not in the document: wait for it to end.
+      if (isScenePreviewing()) {
+        pendingSaveRef.current = true
+        return
+      }
+      if (isLoadingSceneRef.current || isVersionPreviewModeRef.current) {
+        pendingSaveRef.current = true
+        setSaveStatus('paused')
+        return
+      }
+
+      const savingCommit = dirtyCommit
+      const savingEpoch = loadEpochRef.current
+      isSavingRef.current = true
+      pendingSaveRef.current = false
+      setSaveStatus('saving')
+      let serialized: SerializedScene | undefined
+      let sceneGraph: SceneGraph | undefined
+      try {
+        if (serializer && (onSaveSerializedRef.current || !onSaveRef.current)) {
+          serialized = await serializer.checkpoint(
+            hasSaveDrafts() ? getSavedSceneDocument() : undefined,
+          )
+          if (loadEpochRef.current !== savingEpoch || isLoadingSceneRef.current) return
+        } else {
+          sceneGraph = getSavedSceneDocument() as SceneGraph
+          if (onSaveSerializedRef.current)
+            serialized = {
+              json: JSON.stringify(sceneGraph),
+              nodeCount: Object.keys(sceneGraph.nodes).length,
+            }
+        }
+
+        // Draft-filtered payloads can omit nodes still present in the live document.
+        const currentNodeCount = serialized?.nodeCount ?? Object.keys(sceneGraph!.nodes).length
+        const previousNodeCount = storedNodeCount.count
+        if (
+          guardAgainstSceneWipeRef.current &&
+          isSuspiciousNodeDrop(previousNodeCount, currentNodeCount)
+        ) {
+          console.warn(
+            `[autosave] Blocked: scene dropped from ${previousNodeCount} to ${currentNodeCount} nodes. Likely accidental deletion.`,
+          )
+          setSaveStatus('error')
+          return
+        }
+
+        if (serialized && onSaveSerializedRef.current) await onSaveSerializedRef.current(serialized)
+        else if (onSaveRef.current) await onSaveRef.current(sceneGraph!)
+        else if (serialized) localStorage.setItem('pascal-editor-scene', serialized.json)
+        else saveSceneToLocalStorage(sceneGraph!)
+        if (loadEpochRef.current !== savingEpoch) return
+        storedNodeCount.trackLoadedGraph(currentNodeCount)
+        if (dirtyCommit === savingCommit) hasDirtyChangesRef.current = false
+        setSaveStatus(hasDirtyChangesRef.current ? 'pending' : 'saved')
+      } catch (error) {
+        if (loadEpochRef.current !== savingEpoch) return
+        if (error instanceof StaleWorkerResultError) {
+          pendingSaveRef.current = true
+          return
+        }
+        setSaveStatus('error')
+      } finally {
+        isSavingRef.current = false
+
+        if (pendingSaveRef.current) {
+          pendingSaveRef.current = false
+          setSaveStatus('pending')
+          saveTimeoutRef.current = setTimeout(() => {
+            saveTimeoutRef.current = undefined
+            executeSave()
+          }, AUTOSAVE_DEBOUNCE_MS)
+        }
+      }
+    }
+
+    executeSaveRef.current = executeSave
+
+    const unsubscribe = subscribeSceneCommits((commit) => {
+      if (observedCommits.has(commit.patch)) return
+      observedCommits.add(commit.patch)
+      if (isLoadingSceneRef.current) {
+        storedNodeCount.trackLoadedGraph(useScene.document.nodeCount)
+        return
+      }
+      if (isScenePreviewing() || commit.origin !== 'local') return
+      if (isVersionPreviewModeRef.current) {
+        setSaveStatus('paused')
+        return
+      }
+      // Late plugin registration changes defaults, not the user's authored install state.
+      const patch = commit.patch
+      if (
+        patch.pluginInstallState?.explicit === false &&
+        !patch.nodeCreates.length &&
+        !patch.nodeDeletes.length &&
+        !patch.nodeUpdates.length &&
+        !patch.materialChanges.length &&
+        !patch.collectionChanges?.length &&
+        !patch.pluginChanges?.length &&
+        !patch.orderChanges?.length &&
+        !patch.childOrders?.length &&
+        !patch.rootNodeIds
+      )
+        return
+      dirtyCommit = commit.patch
+      hasDirtyChangesRef.current = true
+      onDirtyRef.current?.()
+      setSaveStatus('pending')
+
+      if (isSavingRef.current) {
+        pendingSaveRef.current = true
+        return
+      }
+
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+
+      saveTimeoutRef.current = setTimeout(() => {
+        saveTimeoutRef.current = undefined
+        executeSave()
+      }, AUTOSAVE_DEBOUNCE_MS)
+    })
+
+    // Flush any unsaved change while the page is going away. The network
+    // save MUST set `keepalive` — a normal fetch is cancelled by the browser
+    // the moment the page unloads, so a quick refresh right after an edit
+    // would otherwise drop the change entirely. `pagehide` fires in cases
+    // (mobile Safari, bfcache) where `beforeunload` does not.
+    function flushOnExit() {
+      // What is on screen may be a preview: write the live scene, never that.
+      endScenePreview()
+      if (isVersionPreviewModeRef.current || !hasDirtyChangesRef.current) return
+      const document = isLoadingSceneRef.current ? null : getSavedSceneDocument()
+      const currentNodeCount =
+        !document || document.nodes === useScene.getState().nodes
+          ? useScene.document.nodeCount
+          : Object.keys(document.nodes).length
+      const previousNodeCount = storedNodeCount.count
+      const decision = decideExitFlush({
+        isLoadingScene: isLoadingSceneRef.current,
+        hasDirtyChanges: hasDirtyChangesRef.current,
+        storedNodeCount: previousNodeCount,
+        currentNodeCount,
+        guardAgainstSceneWipe: guardAgainstSceneWipeRef.current,
+      })
+      if (decision === 'skip-clean') return
+      if (decision === 'skip-loading') {
+        console.warn(
+          '[autosave] Skipped unload flush: a scene load is in flight, the store content is transient. Nothing user-authored is lost.',
+        )
+        return
+      }
+      if (decision === 'blocked-suspicious') {
+        console.warn(
+          `[autosave] Blocked unload flush: scene dropped from ${previousNodeCount} to ${currentNodeCount} nodes. Likely accidental deletion.`,
+        )
+        setSaveStatus('error')
+        return
+      }
+      const {
+        nodes,
+        rootNodeIds,
+        collections,
+        materials,
+        installedPlugins,
+        familyVersions,
+        quarantine,
+      } = document!
+      const flushingEpoch = loadEpochRef.current
+
+      hasDirtyChangesRef.current = false
+      const sceneGraph = {
+        nodes,
+        rootNodeIds,
+        collections,
+        materials,
+        installedPlugins,
+        familyVersions,
+        quarantine,
+      } as SceneGraph
+      const exitSave = onSaveSerializedRef.current
+        ? onSaveSerializedRef.current(
+            { json: JSON.stringify(sceneGraph), nodeCount: currentNodeCount },
+            { keepalive: true },
+          )
+        : onSaveRef.current?.(sceneGraph, { keepalive: true })
+      if (exitSave) {
+        exitSave
+          .then(() => {
+            if (loadEpochRef.current === flushingEpoch)
+              storedNodeCount.trackLoadedGraph(currentNodeCount)
+          })
+          .catch(() => {
+            if (loadEpochRef.current === flushingEpoch) hasDirtyChangesRef.current = true
+          })
+      } else {
+        saveSceneToLocalStorage(sceneGraph)
+        storedNodeCount.trackLoadedGraph(currentNodeCount)
+      }
+    }
+
+    window.addEventListener('beforeunload', flushOnExit)
+    window.addEventListener('pagehide', flushOnExit)
+
+    // A save that came due under a held preview was deferred; the live scene is back.
+    const stopWatchingPreview = subscribeScenePreview((previewing) => {
+      if (previewing || !pendingSaveRef.current || isSavingRef.current) return
+      if (isLoadingSceneRef.current || saveTimeoutRef.current) return
+      executeSaveRef.current?.()
+    })
+
+    return () => {
+      stopWatchingPreview()
+      stopTrackingLoads()
+      executeSaveRef.current = null
+      window.removeEventListener('beforeunload', flushOnExit)
+      window.removeEventListener('pagehide', flushOnExit)
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+      flushOnExit()
+      unsubscribe()
+      serializer?.dispose()
+    }
+  }, [setSaveStatus])
+
+  // Handle version preview mode transitions
+  useEffect(() => {
+    if (isVersionPreviewMode) {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current)
+        saveTimeoutRef.current = undefined
+      }
+      if (hasDirtyChangesRef.current) {
+        pendingSaveRef.current = true
+      }
+      setSaveStatus('paused')
+      return
+    }
+
+    if (isSavingRef.current) return
+
+    if (hasDirtyChangesRef.current) {
+      setSaveStatus('pending')
+      if (!saveTimeoutRef.current) {
+        saveTimeoutRef.current = setTimeout(() => {
+          saveTimeoutRef.current = undefined
+          executeSaveRef.current?.()
+        }, AUTOSAVE_DEBOUNCE_MS)
+      }
+      return
+    }
+
+    setSaveStatus('saved')
+  }, [isVersionPreviewMode, setSaveStatus])
+
+  // Imperative flush for the save shortcut: drop the debounce and write now,
+  // through the same `executeSave` so the wipe guard and status callbacks stay
+  // in the loop. A write already in flight only arms the follow-up.
+  const saveNow = useCallback(() => {
+    if (isLoadingSceneRef.current) return
+    endScenePreview()
+
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current)
+      saveTimeoutRef.current = undefined
+    }
+
+    if (isSavingRef.current) {
+      pendingSaveRef.current = true
+      return
+    }
+
+    executeSaveRef.current?.()
+  }, [])
+
+  const beginSceneLoad = useCallback(() => {
+    loadEpochRef.current++
+    isLoadingSceneRef.current = true
+  }, [])
+
+  // Call as soon as the store holds the loaded graph — hydration is data, not
+  // a frame. Gating this on requestAnimationFrame kept a tab loaded while
+  // hidden (no frames ever run) "loading" indefinitely: every later edit was
+  // adopted as the loaded baseline, so nothing autosaved and the exit flush
+  // had nothing dirty to write.
+  const completeSceneLoad = useCallback(() => {
+    isLoadingSceneRef.current = false
+    // A save that came due mid-load was deferred; the store now holds real
+    // data, so write it rather than leave the status parked on 'paused'.
+    if (pendingSaveRef.current && !isSavingRef.current && !saveTimeoutRef.current) {
+      executeSaveRef.current?.()
+    }
+  }, [])
+
+  return { beginSceneLoad, completeSceneLoad, saveNow }
+}

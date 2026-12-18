@@ -26,6 +26,8 @@ def dxf_bytes() -> bytes:
         (b"\xff\xd8\xff\xe0....", "image"),
         (b"AC1032.....", "dwg"),
         (b"ISO-10303-21;\nHEADER;", "step"),
+        (b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;", "ifc"),
+        (b'{"nodes": {"site_a": {"type": "site"}}, "rootNodeIds": ["site_a"]}', "pascal_scene"),
         (b"solid part\n facet normal 0 0 1\n", "stl"),
         (b"\x00" * 80 + (1).to_bytes(4, "little") + b"\x00" * 50, "stl"),
         (b"  0\nSECTION\n  2\nHEADER\n", "dxf"),

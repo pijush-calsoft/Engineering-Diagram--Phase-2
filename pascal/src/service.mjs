@@ -16,6 +16,10 @@
 
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname } from "node:path";
+import { convertIfcToPascalWithReport } from "../vendor/ifc-converter/src/index.ts";
+import { exportSceneToIfc } from "../vendor/ifc-converter/src/export/index.ts";
 import * as P from "../vendor/core/src/index.ts";
 import { parseNode } from "../vendor/core/src/schema/index.ts";
 import { verifyScene } from "../vendor/core/src/agent-operations/verify-scene.ts";
@@ -357,20 +361,58 @@ function circulationOf(nodes) {
   };
 }
 
+/** The rooms Pascal's editor finds from a scene's walls, level by level (its space detection, which runs
+ * whenever walls change in the editor): each room's outline (Pascal's plan points). Stage D9, OD-92. */
+export function detectRooms(req) {
+  const nodes = Object.values(validate(req.nodes).nodes);
+  const levels = nodes.filter((n) => n.type === "level");
+  const out = {};
+  for (const level of levels) {
+    const walls = nodes.filter((n) => n.type === "wall" && n.parentId === level.id);
+    if (!walls.length) continue;
+    out[level.id] = P.detectSpacesForLevel(level.id, walls).roomPolygons;
+  }
+  return { rooms: out };
+}
+
 export function sizeStair(req) {
   return P.planStairSizing(req.rise, { targets: req.targets ?? {} });
+}
+
+/** The scene as an IFC file (IFC4, STEP text), by Pascal's exporter (stage D9, OD-92). ``timestamp`` (ISO)
+ * fixes the header time, so the same scene gives the same file. */
+export function ifcExport(req) {
+  const { nodes, errors } = validate(req.nodes);
+  if (errors.length) return { ifc: null, errors };
+  const ifc = exportSceneToIfc({
+    nodes,
+    projectName: req.name ?? "Floor plan",
+    timestamp: req.timestamp ? new Date(req.timestamp) : new Date(0),
+    excludedNodeTypes: req.excluded ?? [],
+  });
+  return { ifc, errors: [] };
+}
+
+const WEB_IFC = dirname(createRequire(import.meta.url).resolve("web-ifc")) + "/";
+
+/** An IFC file (base64) as a Pascal scene, by Pascal's converter on web-ifc, with what it had to skip. */
+export async function ifcImport(req) {
+  const bytes = new Uint8Array(Buffer.from(req.data_b64, "base64"));
+  const { scene, report } = await convertIfcToPascalWithReport(bytes, undefined, { wasmPath: WEB_IFC });
+  return { scene, report };
 }
 
 const OPS = { analyse, validate: (r) => {
   const { nodes, errors } = validate(r.nodes);
   return { errors, nodes: r.normalised ? nodes : undefined };
-}, size_stair: sizeStair, verify, circulation };
+}, size_stair: sizeStair, verify, circulation, ifc_export: ifcExport, ifc_import: ifcImport,
+  detect_rooms: detectRooms };
 
-function answer(req) {
+async function answer(req) {
   const op = OPS[req.op];
   if (!op) return { id: req.id, ok: false, error: `unknown op ${req.op}` };
   try {
-    return { id: req.id, ok: true, result: op(req) };
+    return { id: req.id, ok: true, result: await op(req) };
   } catch (e) {
     return { id: req.id, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -378,11 +420,15 @@ function answer(req) {
 
 const main = process.argv[1]?.replace(/\\/g, "/").endsWith("/service.mjs") && import.meta.url.endsWith("/service.mjs");
 if (main) {
+  // Stdout carries the replies, one JSON line each: anything Pascal or web-ifc logs goes to stderr.
+  for (const k of ["log", "info", "debug"]) console[k] = (...args) => console.error(...args);
   if (process.argv[2]) {
     const req = JSON.parse(readFileSync(0, "utf8"));
-    process.stdout.write(JSON.stringify(answer({ ...req, op: process.argv[2] })) + "\n");
+    process.stdout.write(JSON.stringify(await answer({ ...req, op: process.argv[2] })) + "\n");
   } else {
+    // One request at a time, answered in order (an IFC import awaits web-ifc).
     const rl = createInterface({ input: process.stdin });
+    let queue = Promise.resolve();
     rl.on("line", (line) => {
       if (!line.trim()) return;
       let req;
@@ -392,7 +438,7 @@ if (main) {
         process.stdout.write(JSON.stringify({ ok: false, error: "not JSON" }) + "\n");
         return;
       }
-      process.stdout.write(JSON.stringify(answer(req)) + "\n");
+      queue = queue.then(async () => process.stdout.write(JSON.stringify(await answer(req)) + "\n"));
     });
   }
 }

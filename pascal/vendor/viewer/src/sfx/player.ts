@@ -140,6 +140,8 @@ function warmNow() {
 }
 
 function loadSounds() {
+  // EDP (stage D9): a host that ships no sounds sets sfxBaseUrl to "" and none is fetched; see VENDOR.md.
+  if (getViewerConfig().sfxBaseUrl === '') return
   if (performance.now() < sfxRetryAfter) return
   try {
     if (!unsubscribeAudio) unsubscribeAudio = useAudioSettings.subscribe(updateSoundVolumes)

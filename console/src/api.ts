@@ -1,4 +1,6 @@
 import type {
+  PascalSceneGraph,
+  SceneReply,
   BlockInfo,
   ChatStatus,
   CitedAnswer,
@@ -117,6 +119,21 @@ export const api = {
       body: JSON.stringify({ edits, locked, reviewer }),
     }).then((r) => json<{ run_id: string; disposition: Disposition }>(r)),
   planDxfUrl: (id: string) => `/api/runs/${id}/plan.dxf`,
+  // Stage D9 (OD-92): the plan edited in 3D in Pascal's editor, judged by the engine, accepted as a change run.
+  scene: (id: string) => fetch(`/api/runs/${id}/scene`).then((r) => json<PascalSceneGraph>(r)),
+  sceneCheck: (id: string, scene: PascalSceneGraph, locked: string[]) =>
+    fetch(`/api/runs/${id}/scene/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scene, locked }),
+    }).then((r) => json<SceneReply>(r)),
+  sceneAccept: (id: string, scene: PascalSceneGraph, locked: string[], reviewer: string) =>
+    fetch(`/api/runs/${id}/scene/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scene, locked, reviewer }),
+    }).then((r) => json<SceneReply>(r)),
+  planIfcUrl: (id: string) => `/api/runs/${id}/plan.ifc`,
 };
 
 const SUBJECTS = ["run.planned", "run.block.started", "run.block.completed", "run.block.failed"];
